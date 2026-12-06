@@ -1,5 +1,4 @@
-1. [Native Android TV Remote Support] Fully integrated Google TV Remote v2 protocol — pair and control Android TV / Google TV system desktops and native keyboard input directly without installing TV apps or enabling ADB.
-2. [Trackpad Natural Scrolling] Optimized two-finger scroll direction on the wireless trackpad to align naturally with your intuitive gestures when browsing on the big screen.
-3. [Enhanced tvOS Long-Press Support] Full support for native Apple TV long-press continuous actions with distinct Taptic Engine haptic feedback.
-4. [Precision Cursor & Navigation] Seamless big-screen trackpad cursor control with 8-stage physical inertia and dedicated 5-button browser controls.
-5. [Reliability & Quick Reconnect] Improved mixed-device Bonjour auto-discovery and instant credential reconnect.
+1. [QR Pairing & Connection Reliability] Fixed connection race conditions during QR code pairing and removed fallback dummy credentials for authentic, rock-solid reconnection.
+2. [IPTV Remote Debounce Fix] Resolved duplicate command triggers on IPTV channels and navigation buttons for crisp, accurate control.
+3. [Native Android TV Remote Support] Integrated Google TV Remote v2 protocol — pair and control Android TV / Google TV system desktops and native keyboard input directly without installing TV apps or enabling ADB.
+4. [Trackpad & Big-Screen Navigation] Refined two-finger natural scrolling, native tvOS long-press haptics, and mixed-device Bonjour auto-discovery.

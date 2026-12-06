@@ -387,7 +387,7 @@ public final class AndroidTVNativeClient: NSObject {
                 return "iPhone"
                 #endif
             }()
-            let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.3"
+            let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.4"
             let clientInfo = AndroidTVDeviceInfo(
                 model: deviceModelName,
                 vendor: "Apple",
