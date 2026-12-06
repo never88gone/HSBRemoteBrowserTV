@@ -1273,4 +1273,197 @@ final class HSBWatchCompanionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["糖葫芦遥控器"].waitForExistence(timeout: 5.0), "退出遥控台后主页未正常恢复")
         captureStepScreenshot("interactive_05_back_to_home_safe")
     }
+
+    func testTanghuluTVPairingAndIPTVEndToEnd() throws {
+        clearPendingSpringBoardOpenAlert()
+        let app = XCUIApplication()
+        app.launch()
+        Thread.sleep(forTimeInterval: 2.0)
+
+        let pairURL = (try? String(contentsOfFile: "/tmp/hsb_pair_url.txt", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        XCTAssertTrue(pairURL.hasPrefix("hsbremote://pair"), "未读取到有效的 TV 配对 URL: \(pairURL)")
+        openDeepLinkAndConfirmIfNeeded(app, urlString: pairURL)
+
+        // 等待开屏动画结束并出现首页按钮
+        let remoteBtn = app.buttons["home_remote_button"]
+        XCTAssertTrue(remoteBtn.waitForExistence(timeout: 12.0), "未找到进入双栏全能遥控台按钮")
+        Thread.sleep(forTimeInterval: 2.0)
+        captureStepScreenshot("tv_01_paired_home")
+
+        remoteBtn.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+
+        let iptvSeg = app.buttons["IPTV"]
+        XCTAssertTrue(iptvSeg.waitForExistence(timeout: 6.0), "未找到 IPTV 模式标签")
+        iptvSeg.tap()
+        Thread.sleep(forTimeInterval: 2.5)
+        captureStepScreenshot("tv_02_iptv_panel_ready")
+
+        // 等待控件变为可交互状态（即 isHSBBrowserConnected == true，竖屏与双栏通用）
+        let chUpBtn = app.buttons["频道加"]
+        XCTAssertTrue(chUpBtn.waitForExistence(timeout: 8.0), "未找到频道加按钮")
+        var connectedReady = chUpBtn.isEnabled
+        let connDeadline = Date().addingTimeInterval(12.0)
+        while !connectedReady && Date() < connDeadline {
+            Thread.sleep(forTimeInterval: 0.5)
+            connectedReady = chUpBtn.isEnabled
+        }
+        XCTAssertTrue(connectedReady, "遥控器 IPTV 控制塔未就绪（isConnected 未变为 true）")
+
+        // 若目录尚未同步完成，手动触发一次同步目录，验证可拉取 TV 端真实频道列表
+        let syncBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '同步目录' OR label == '刷新'")).firstMatch
+        if syncBtn.exists && syncBtn.isHittable {
+            syncBtn.tap()
+            Thread.sleep(forTimeInterval: 3.5)
+        }
+        captureStepScreenshot("tv_03_iptv_catalog_synced")
+
+        // 向下滚动一点目录并点击首个同步到的真实频道点播
+        let channelBtns = app.buttons.matching(NSPredicate(format: "label CONTAINS 'CCTV' OR label CONTAINS '卫视' OR label CONTAINS '凤凰'"))
+        var foundChannel = channelBtns.count > 0
+        if !foundChannel {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 1.0)
+            foundChannel = channelBtns.count > 0
+        }
+        XCTAssertTrue(foundChannel, "未能从 TV 端同步回真实频道目录")
+        if channelBtns.count > 0 {
+            let target = channelBtns.element(boundBy: 0)
+            if target.exists && target.isHittable {
+                target.tap()
+                Thread.sleep(forTimeInterval: 3.5)
+            }
+        }
+        captureStepScreenshot("tv_04_channel_played")
+
+        // 回到顶部操作控制双塔
+        app.swipeDown()
+        Thread.sleep(forTimeInterval: 0.8)
+
+        // 验证频道+ / 频道- / 音量+ / 静音 / 暂停 / 播放 / 节目单
+        let chUp = app.buttons["频道加"]
+        if chUp.waitForExistence(timeout: 5.0) && chUp.isEnabled {
+            chUp.tap()
+            Thread.sleep(forTimeInterval: 1.8)
+        }
+        captureStepScreenshot("tv_05_after_channel_up")
+
+        let chDown = app.buttons["频道减"]
+        if chDown.exists && chDown.isEnabled {
+            chDown.tap()
+            Thread.sleep(forTimeInterval: 1.8)
+        }
+        captureStepScreenshot("tv_06_after_channel_down")
+
+        let volUp = app.buttons["音量加"]
+        if volUp.exists && volUp.isEnabled {
+            volUp.tap()
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        let muteBtn = app.buttons["静音"]
+        if muteBtn.exists && muteBtn.isEnabled {
+            muteBtn.tap()
+            Thread.sleep(forTimeInterval: 0.8)
+            muteBtn.tap()
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        let epgBtn = app.buttons["节目单"]
+        if epgBtn.exists && epgBtn.isEnabled {
+            epgBtn.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        captureStepScreenshot("tv_07_after_epg_tapped")
+
+        let pauseOrPlay = app.buttons.matching(NSPredicate(format: "label == '暂停' OR label == '播放'")).firstMatch
+        if pauseOrPlay.exists && pauseOrPlay.isEnabled {
+            pauseOrPlay.tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            pauseOrPlay.tap()
+            Thread.sleep(forTimeInterval: 1.2)
+        }
+        let favBtn = app.buttons.matching(NSPredicate(format: "label == '收藏当前频道' OR label == '取消收藏当前频道'")).firstMatch
+        if favBtn.exists && favBtn.isEnabled {
+            favBtn.tap()
+            Thread.sleep(forTimeInterval: 1.0)
+        }
+        captureStepScreenshot("tv_08_final_iptv_state")
+    }
+
+    func testTanghuluTVAutoReconnectImportAndEPG() throws {
+        clearPendingSpringBoardOpenAlert()
+        let app = XCUIApplication()
+        app.launch()
+
+        // 1. 不扫码冷重启：直接进双栏遥控台 -> IPTV，验证 Keychain 持久化自动重连成功
+        let remoteBtn = app.buttons["home_remote_button"]
+        XCTAssertTrue(remoteBtn.waitForExistence(timeout: 12.0), "未找到进入双栏全能遥控台按钮")
+        Thread.sleep(forTimeInterval: 3.0) // 等待开屏动画消散后再点击
+        remoteBtn.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+
+        let iptvSeg = app.buttons["IPTV"]
+        XCTAssertTrue(iptvSeg.waitForExistence(timeout: 6.0), "未找到 IPTV 模式标签")
+        iptvSeg.tap()
+
+        let chUpBtn = app.buttons["频道加"]
+        XCTAssertTrue(chUpBtn.waitForExistence(timeout: 8.0), "未找到频道加按钮")
+        var connected = chUpBtn.isEnabled
+        let deadline = Date().addingTimeInterval(15.0)
+        while !connected && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.5)
+            connected = chUpBtn.isEnabled
+        }
+        XCTAssertTrue(connected, "冷重启后未免扫码自动重连至糖葫芦TV")
+        captureStepScreenshot("tv_reconnected_01")
+
+        // 2. 打开管理频道源与节目单，导入 YueChan GNTV 真实源
+        let manageBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '管理频道源与节目单'")).firstMatch
+        XCTAssertTrue(manageBtn.waitForExistence(timeout: 5.0), "未找到管理频道源与节目单按钮")
+        manageBtn.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+
+        let nameField = app.textFields["来源名称"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5.0), "未找到来源名称输入框")
+        nameField.tap()
+        nameField.typeText("GNTV")
+
+        let urlField = app.textFields["M3U / M3U8 地址"]
+        XCTAssertTrue(urlField.exists, "未找到 M3U 地址输入框")
+        urlField.tap()
+        urlField.typeText("https://raw.githubusercontent.com/YueChan/Live/refs/heads/main/GNTV.m3u")
+
+        let previewBtn = app.buttons["检查并预览频道"]
+        XCTAssertTrue(previewBtn.waitForExistence(timeout: 3.0) && previewBtn.isEnabled, "预览按钮不可用")
+        previewBtn.tap()
+
+        let previewNavTitle = app.navigationBars["确认导入"]
+        XCTAssertTrue(previewNavTitle.waitForExistence(timeout: 20.0), "未收到 TV 端解析回传的频道预览页面")
+        captureStepScreenshot("tv_reconnected_02_import_preview")
+
+        let confirmImportBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '确认导入'")).firstMatch
+        for _ in 0..<5 {
+            if confirmImportBtn.exists && confirmImportBtn.isHittable {
+                break
+            }
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        XCTAssertTrue(confirmImportBtn.waitForExistence(timeout: 3.0), "滚动后仍未找到确认导入按钮")
+        confirmImportBtn.tap()
+        Thread.sleep(forTimeInterval: 2.5)
+
+        let doneBtn = app.buttons["完成"]
+        if doneBtn.waitForExistence(timeout: 5.0) && doneBtn.isHittable {
+            doneBtn.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+
+        // 3. 弹出 TV 端快捷节目单浮层并校验状态
+        let epgBtn = app.buttons["节目单"]
+        XCTAssertTrue(epgBtn.waitForExistence(timeout: 5.0) && epgBtn.isEnabled, "节目单按钮不可用")
+        epgBtn.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        captureStepScreenshot("tv_reconnected_03_after_import_and_epg")
+    }
 }

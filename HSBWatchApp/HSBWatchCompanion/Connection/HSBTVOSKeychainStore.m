@@ -60,6 +60,10 @@ static NSString * const HSBRemoteDeviceIDDefaultsKey = @"HSBRemote.DeviceIdentit
     if ([decoded isKindOfClass:[NSArray class]]) {
         for (NSDictionary *rec in (NSArray *)decoded) {
             if ([rec isKindOfClass:[NSDictionary class]]) {
+                NSString *deviceID = rec[@"deviceID"];
+                if ([deviceID isKindOfClass:[NSString class]] && [deviceID isEqualToString:@"AUTOMATION-VERIFIER-REAL"]) {
+                    continue;
+                }
                 [resultList addObject:rec];
             }
         }
@@ -118,7 +122,10 @@ static NSString * const HSBRemoteDeviceIDDefaultsKey = @"HSBRemote.DeviceIdentit
             }
         }
     }
-    return records.count > 0 ? records.lastObject : nil;
+    if (host.length == 0 && deviceName.length == 0) {
+        return records.count > 0 ? records.lastObject : nil;
+    }
+    return nil;
 }
 
 @end

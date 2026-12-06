@@ -156,7 +156,6 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
         let targetPort: UInt16 = port > 0 ? UInt16(port) : HSBRemoteConstants.screenDefaultPort
         let screenEndpoint = nw_endpoint_create_host(host, "\(targetPort)")
         HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: deviceName)
-        DualModeRemoteCoordinator.shared.screenClient.connect(to: screenEndpoint, deviceName: deviceName)
     }
     
     @objc(clearCredentialsForDevice:) @MainActor public static func clearCredentials(for deviceName: String) {
@@ -214,7 +213,6 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             let targetPort = device.port > 0 ? Int(device.port) : Int(HSBRemoteConstants.screenDefaultPort)
             let screenEndpoint = nw_endpoint_create_host(device.host, "\(targetPort)")
             HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name)
-            DualModeRemoteCoordinator.shared.screenClient.connect(to: screenEndpoint, deviceName: device.name)
             
             var hasCompleted = false
             var timeoutItem: DispatchWorkItem?
@@ -387,7 +385,6 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             if device.isBrowserApp {
                 let screenEndpoint = nw_endpoint_create_host(device.host, "\(HSBRemoteConstants.screenDefaultPort)")
                 HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name)
-                DualModeRemoteCoordinator.shared.screenClient.connect(to: screenEndpoint, deviceName: device.name)
             }
         } else {
             DualModeRemoteCoordinator.shared.currentMode = .nativeOnly
@@ -399,7 +396,6 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             if !device.isMacDevice {
                 let screenEndpoint = nw_endpoint_create_host(device.host, "\(HSBRemoteConstants.screenDefaultPort)")
                 HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name)
-                DualModeRemoteCoordinator.shared.screenClient.connect(to: screenEndpoint, deviceName: device.name)
             }
         }
     }

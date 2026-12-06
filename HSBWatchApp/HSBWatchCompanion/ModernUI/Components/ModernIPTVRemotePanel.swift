@@ -112,10 +112,14 @@ public struct ModernIPTVRemotePanel: View {
     }
     
     private func handleAction(_ action: HSBRemoteSimulateAction) {
+        if HSBTVOSConnectionManager.shared().isConnected {
+            HSBTVOSConnectionManager.shared().sendSimulateAction(action)
+            return
+        }
         switch action {
-        case .channelUp, .up:
+        case .up:
             DualModeRemoteCoordinator.shared.sendDPad(direction: .up, action: .tap)
-        case .channelDown, .down:
+        case .down:
             DualModeRemoteCoordinator.shared.sendDPad(direction: .down, action: .tap)
         case .left:
             DualModeRemoteCoordinator.shared.sendDPad(direction: .left, action: .tap)
@@ -131,27 +135,25 @@ public struct ModernIPTVRemotePanel: View {
             DualModeRemoteCoordinator.shared.sendSystemKey(.mute)
         case .play, .pause:
             DualModeRemoteCoordinator.shared.sendSystemKey(.playPause)
-        case .iptvEpg, .menu:
+        case .menu:
             DualModeRemoteCoordinator.shared.sendSystemKey(.menu)
         default:
             break
         }
-        if HSBTVOSConnectionManager.shared().isConnected {
-            HSBTVOSConnectionManager.shared().sendSimulateAction(action)
-        }
     }
     
     private func handlePlayChannel(name: String, channelId: String) {
-        let encodedName = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
-        let url = "thliptv://play?id=\(channelId)&name=\(encodedName)"
-        DualModeRemoteCoordinator.shared.launchApp(bundleID: "com.nevergone.huluge.iptv", url: url)
         if HSBTVOSConnectionManager.shared().isConnected {
             HSBTVOSConnectionManager.shared().sendPayload([
                 HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvPlayChannel.rawValue,
                 HSBRemotePayloadKeyChannel: name,
                 HSBRemotePayloadKeyId: channelId
             ])
+            return
         }
+        let encodedName = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
+        let url = "thliptv://play?id=\(channelId)&name=\(encodedName)"
+        DualModeRemoteCoordinator.shared.launchApp(bundleID: "com.nevergone.huluge.iptv", url: url)
     }
     
     private func handleImportFile(type: String, name: String, data: Data, requestId: String) {

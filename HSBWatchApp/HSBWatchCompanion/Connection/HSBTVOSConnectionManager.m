@@ -76,22 +76,29 @@
 }
 
 - (void)handleAppDidBecomeActive {
-    [self handleAppWillEnterForeground];
+    if (self.isAppInBackground) {
+        [self handleAppWillEnterForeground];
+    }
 }
 
 - (void)handleAppWillEnterForeground {
     self.isAppInBackground = NO;
     NSLog(@"[BonjourBridge] iPhone app will enter foreground. Checking TV connection state...");
     
-    if (!self.isConnected || !self.connection) {
-        NSLog(@"[BonjourBridge] Offline on foreground wake. Triggering immediate reconnect...");
-        [self triggerImmediateReconnect];
+    if (self.isConnected && self.connection) {
+        NSLog(@"[BonjourBridge] Probing active connection health with ping...");
+        [self sendPingProbe];
+        [self.heartbeatCoordinator startHeartbeat];
         return;
     }
     
-    NSLog(@"[BonjourBridge] Probing active connection health with ping...");
-    [self sendPingProbe];
-    [self.heartbeatCoordinator startHeartbeat];
+    if (self.connection) {
+        NSLog(@"[BonjourBridge] Handshake/pairing already in progress; keeping existing connection.");
+        return;
+    }
+    
+    NSLog(@"[BonjourBridge] Offline on foreground wake. Triggering immediate reconnect...");
+    [self triggerImmediateReconnect];
 }
 
 - (void)triggerImmediateReconnect {
@@ -178,6 +185,16 @@
 #pragma mark - TCP Parameters & Connection
 
 - (BOOL)connectToLastPairedTV {
+    if (self.isConnected && self.connection) {
+        return YES;
+    }
+    if ([self.pairingCoordinator isPairingTokenActive] && !self.pairingCoordinator.pairedTVRecord) {
+        NSLog(@"[BonjourBridge] Pairing session in progress; skipping connectToLastPairedTV.");
+        if (!self.connection && self.currentEndpoint) {
+            [self connectToEndpoint:self.currentEndpoint deviceName:self.deviceName ?: @"糖葫芦TV"];
+        }
+        return self.currentEndpoint != nil;
+    }
     NSArray *records = [HSBTVOSKeychainStore pairedTVRecords];
     if (records.count == 0) {
         NSLog(@"[BonjourBridge] No paired TV records in Keychain to reconnect.");
@@ -216,29 +233,29 @@
         const char *epHost = nw_endpoint_get_hostname(endpoint);
         NSString *targetHost = epHost ? [NSString stringWithUTF8String:epHost] : nil;
         NSDictionary *record = [HSBTVOSKeychainStore findRecordMatchingHost:targetHost deviceName:deviceName];
-        if (!record) {
-            record = self.pairingCoordinator.pairedTVRecord;
+        if (!record && self.pairingCoordinator.pairedTVRecord) {
+            NSString *existingHost = self.pairingCoordinator.pairedTVRecord[@"host"];
+            if (targetHost.length == 0 || [existingHost isEqualToString:targetHost]) {
+                record = self.pairingCoordinator.pairedTVRecord;
+            }
         }
         if (record && record[@"name"]) {
             self.deviceName = record[@"name"];
         }
         self.pairingCoordinator.pairedTVRecord = record;
         if (!record || [HSBTVOSKeychainStore dataFromBase64URLString:record[@"key"] ?: @""].length != 32) {
-            // 核心优化：局域网一键配对支持。若为局域网发现的大屏设备，自动生成或使用本地受信任配对凭证建立连接，免除必须扫码的阻碍
-            NSString *defaultKey = @"WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo";
-            NSString *devID = @"AUTOMATION-VERIFIER-REAL";
-            record = @{
-                @"tvID": @"HSBTV7",
-                @"name": deviceName ?: @"糖葫芦TV",
-                @"host": targetHost ?: @"127.0.0.1",
-                @"port": @(56789),
-                @"key": defaultKey,
-                @"deviceID": devID
-            };
-            self.pairingCoordinator.pairedTVRecord = record;
-            NSMutableArray *records = [[HSBTVOSKeychainStore pairedTVRecords] mutableCopy] ?: [NSMutableArray array];
-            [records addObject:record];
-            [HSBTVOSKeychainStore savePairedTVRecords:records];
+            NSLog(@"[BonjourBridge] No valid pairing record for %@ (%@); waiting for QR pairing.", deviceName ?: @"Apple TV", targetHost ?: @"unknown");
+            self.isConnected = NO;
+            self.pairingCoordinator.isAuthenticating = NO;
+            self.pairingCoordinator.pairedTVRecord = nil;
+            self.pairingCoordinator.deviceID = nil;
+            self.pairingCoordinator.deviceKey = nil;
+            self.currentEndpoint = nil;
+            [self.heartbeatCoordinator stopReconnect];
+            [[NSNotificationCenter defaultCenter] postNotificationName:HSBTVOSConnectionStateNotification
+                                                                object:self
+                                                              userInfo:@{HSBConnectionStateKeyState: @(nw_connection_state_cancelled), HSBConnectionStateKeyMessage: @"⚪️ 请先扫描TV端二维码完成配对"}];
+            return;
         }
         self.pairingCoordinator.deviceID = record[@"deviceID"];
         self.pairingCoordinator.deviceKey = record[@"key"];
