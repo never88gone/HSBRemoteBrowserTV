@@ -1,4 +1,3 @@
-1. [QR Pairing & Connection Reliability] Fixed connection race conditions during QR code pairing and removed fallback dummy credentials for authentic, rock-solid reconnection.
-2. [IPTV Remote Debounce Fix] Resolved duplicate command triggers on IPTV channels and navigation buttons for crisp, accurate control.
-3. [Native Android TV Remote Support] Integrated Google TV Remote v2 protocol — pair and control Android TV / Google TV system desktops and native keyboard input directly without installing TV apps or enabling ADB.
-4. [Trackpad & Big-Screen Navigation] Refined two-finger natural scrolling, native tvOS long-press haptics, and mixed-device Bonjour auto-discovery.
+1. [New Cross-Platform Desktop Host (Windows & macOS)] Pair your iPhone over TLS with the desktop host app to turn your phone into a computer remote, high-precision trackpad, system control center, and live screen monitor;
+2. [Zero-Trust Pairing & Privacy Controls] Enforces 6-digit PIN or QR code pairing with certificate fingerprint pinning; sensitive power actions and direct monitor touch remain locked behind explicit desktop toggles by default;
+3. [Live Telemetry & Productivity Shortcuts] Monitor real-time CPU, memory, disk, and network metrics, sync clipboards, adjust volume/brightness, and control slides/presentations remotely.

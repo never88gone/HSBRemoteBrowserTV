@@ -50,7 +50,7 @@ public struct HSBWatchCompanionApp: App {
                 QRCodeScannerRepresentable(
                     onScanPairingURL: { scannedURL in
                         router.isQRScannerPresented = false
-                        HSBTVOSConnectionManager.shared().connect(toPairingURL: scannedURL)
+                        DualModeRemoteCoordinator.shared.handleScannedPairingURL(scannedURL)
                     },
                     onCancel: {
                         router.isQRScannerPresented = false

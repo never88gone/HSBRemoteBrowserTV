@@ -24,6 +24,12 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     @objc public let isBrowserApp: Bool
     @objc public let isNativeAndroidTV: Bool
     @objc public let androidRemotePort: UInt16
+    @objc public let isDesktopHost: Bool
+    @objc public let desktopOS: String?
+    @objc public let desktopPort: UInt16
+    @objc public let desktopStreamPort: UInt16
+    @objc public let desktopHostId: String?
+    @objc public let desktopCertFingerprint: String?
     @objc public let rawEndpoint: nw_endpoint_t?
     
     @objc public init(
@@ -36,6 +42,12 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         isBrowserApp: Bool,
         isNativeAndroidTV: Bool = false,
         androidRemotePort: UInt16 = 0,
+        isDesktopHost: Bool = false,
+        desktopOS: String? = nil,
+        desktopPort: UInt16 = 0,
+        desktopStreamPort: UInt16 = 0,
+        desktopHostId: String? = nil,
+        desktopCertFingerprint: String? = nil,
         rawEndpoint: nw_endpoint_t? = nil
     ) {
         self.id = id
@@ -47,6 +59,12 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         self.isBrowserApp = isBrowserApp
         self.isNativeAndroidTV = isNativeAndroidTV
         self.androidRemotePort = androidRemotePort
+        self.isDesktopHost = isDesktopHost
+        self.desktopOS = desktopOS
+        self.desktopPort = desktopPort
+        self.desktopStreamPort = desktopStreamPort
+        self.desktopHostId = desktopHostId
+        self.desktopCertFingerprint = desktopCertFingerprint
         self.rawEndpoint = rawEndpoint
         super.init()
     }
@@ -62,12 +80,22 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     }
     
     @objc public var isMacDevice: Bool {
+        if isDesktopHost {
+            return false
+        }
         let lowerModel = (modelName ?? "").lowercased()
         let lowerName = name.lowercased()
         return lowerModel.contains("mac") || lowerName.contains("mac")
     }
     
     @objc public var deviceCategoryIconName: String {
+        if isDesktopHost {
+            if (desktopOS ?? "").lowercased() == "windows" {
+                return "pc"
+            }
+            let lower = (modelName ?? name).lowercased()
+            return lower.contains("book") ? "laptopcomputer" : "desktopcomputer"
+        }
         if isAndroidTV {
             return "tv.and.mediabox"
         }
@@ -82,6 +110,11 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     }
     
     @objc public var displaySubtitle: String {
+        if isDesktopHost {
+            let isWin = (desktopOS ?? "").lowercased() == "windows"
+            let label = isWin ? "Windows" : "macOS"
+            return "\(label) 桌面宿主就绪 · 遥控 / 触控板 / 控制面板 / 监控器"
+        }
         if isNativeAndroidTV && isBrowserApp {
             return "Android TV · 原生系统 & 糖葫芦双模就绪"
         }
@@ -112,6 +145,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     
     private var companionBrowser: NetServiceBrowser?
     private var androidRemoteBrowser: NetServiceBrowser?
+    private var desktopHostBrowser: NetServiceBrowser?
     private var thlTVBrowser: NetServiceBrowser?
     private var thlNWBrowser: NWBrowser?
     private let nwQueue = DispatchQueue(label: "com.never88gone.thlbrowserios.nwdiscovery", qos: .userInitiated)
@@ -144,7 +178,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     public func startScanning(observerId: String, onChange: @escaping ([HSBDiscoveredAppleTV]) -> Void) {
         discoveryLock.lock()
         observers[observerId] = onChange
-        let alreadyRunning = isScanning && companionBrowser != nil && androidRemoteBrowser != nil && thlNWBrowser != nil
+        let alreadyRunning = isScanning && companionBrowser != nil && androidRemoteBrowser != nil && desktopHostBrowser != nil && thlNWBrowser != nil
         let snapshot = Array(deviceMap.values).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if !alreadyRunning {
             isScanning = true
@@ -166,6 +200,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         companionBrowser = nil
         androidRemoteBrowser?.stop()
         androidRemoteBrowser = nil
+        desktopHostBrowser?.stop()
+        desktopHostBrowser = nil
         thlNWBrowser?.cancel()
         thlNWBrowser = nil
         thlTVBrowser?.stop()
@@ -178,7 +214,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             discoveryLock.unlock()
         }
         
-        log.info("Starting TV & Hardware Bonjour discovery (_companion-link, _androidtvremote2 & _thltv)...")
+        log.info("Starting TV & Desktop Bonjour discovery (_companion-link, _androidtvremote2, _hsbdesktop & _thltv)...")
         
         // 1. 扫描 糖葫芦大屏 (Android TV 及大屏浏览器专属 Bonjour 通道) - 使用现代 Network.framework NWBrowser
         startThlNWBrowser()
@@ -197,6 +233,13 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             aBrowser.schedule(in: .main, forMode: .common)
             aBrowser.searchForServices(ofType: "_androidtvremote2._tcp.", inDomain: "local.")
             self.androidRemoteBrowser = aBrowser
+
+            // 4. 扫描 Windows / macOS 糖葫芦桌面宿主 (_hsbdesktop._tcp)
+            let dBrowser = NetServiceBrowser()
+            dBrowser.delegate = self
+            dBrowser.schedule(in: .main, forMode: .common)
+            dBrowser.searchForServices(ofType: "_hsbdesktop._tcp.", inDomain: "local.")
+            self.desktopHostBrowser = dBrowser
         }
         
         if Thread.isMainThread {
@@ -388,6 +431,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         companionBrowser = nil
         androidRemoteBrowser?.stop()
         androidRemoteBrowser = nil
+        desktopHostBrowser?.stop()
+        desktopHostBrowser = nil
         thlNWBrowser?.cancel()
         thlNWBrowser = nil
         thlTVBrowser?.stop()
@@ -480,9 +525,10 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         let isCompanion = serviceType.contains("_companion-link")
         let isThlTV = serviceType.contains("_thltv")
         let isAndroidRemote = serviceType.contains("_androidtvremote2")
+        let isDesktopHostSvc = serviceType.contains("_hsbdesktop")
         
-        // 核心原生架构：支持 Apple TV 物理硬件 (_companion-link)、原生 Android TV (_androidtvremote2) 与 糖葫芦大屏 (_thltv)
-        guard isCompanion || isThlTV || isAndroidRemote else {
+        // 核心原生架构：支持 Apple TV 物理硬件 (_companion-link)、原生 Android TV (_androidtvremote2)、桌面宿主 (_hsbdesktop) 与 糖葫芦大屏 (_thltv)
+        guard isCompanion || isThlTV || isAndroidRemote || isDesktopHostSvc else {
             return
         }
         
@@ -594,6 +640,37 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             return
         }
         
+        // 分支 1C：如果是糖葫芦跨平台桌面宿主 (Windows / macOS: _hsbdesktop._tcp)
+        if isDesktopHostSvc {
+            let port = service.port > 0 ? UInt16(service.port) : HSBRemoteConstants.desktopDefaultControlPort
+            let sPort = UInt16(props["streamPort"] ?? "") ?? HSBRemoteConstants.desktopDefaultStreamPort
+            let osName = (props["os"] ?? "desktop").lowercased()
+            let hostId = props["hostId"]
+            let fp = props["fp"]
+            let friendlyName = (props["name"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                ? props["name"]!
+                : cleanName
+            
+            Self.probeTCPConnection(host: host, port: port, timeout: 0.9) { [weak self] isReachable in
+                guard let self = self else { return }
+                guard isReachable else {
+                    NSLog("[BONJOUR_TRACE] Filtered out unreachable Desktop Host: %@ at %@:%d", friendlyName, host, port)
+                    return
+                }
+                NSLog("[BONJOUR_TRACE] Discovered Desktop Host (%@): %@ at %@:%d (streamPort=%d)", osName, friendlyName, host, port, sPort)
+                self.upsertDesktopHostDevice(
+                    cleanName: friendlyName,
+                    host: host,
+                    controlPort: port,
+                    streamPort: sPort,
+                    osName: osName,
+                    hostId: hostId,
+                    certFingerprint: fp
+                )
+            }
+            return
+        }
+        
         // 分支 2：如果是 Apple TV 或 Mac 隔空播放设备 (_companion-link)
         let modelName = props["rpMd"] ?? props["model"]
         let flagStr = props["rpFl"] ?? "0x0"
@@ -627,6 +704,12 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         discoveryLock.lock()
         defer { discoveryLock.unlock() }
         
+        // 若同一台 Mac 已存在桌面宿主卡片，不降级覆盖，保留更强的桌面宿主身份
+        if isDeviceMac, let existing = deviceMap.values.first(where: { $0.isDesktopHost && ($0.host == host || $0.name.caseInsensitiveCompare(cleanName) == .orderedSame) }) {
+            NSLog("[BONJOUR_TRACE] Keeping upgraded Desktop Host card for Mac %@ (%@)", existing.name, host)
+            return
+        }
+        
         let endpoint = nw_endpoint_create_host(host, "\(port)")
         
         let device = HSBDiscoveredAppleTV(
@@ -641,6 +724,52 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         )
         
         deviceMap[cleanName] = device
+        notifyChange()
+    }
+    
+    /// 统一注册或升级同一台 Mac/Windows 为完整桌面宿主设备 (去重掉降级的 Mac AirPlay 卡片)
+    private func upsertDesktopHostDevice(
+        cleanName: String,
+        host: String,
+        controlPort: UInt16,
+        streamPort: UInt16,
+        osName: String,
+        hostId: String?,
+        certFingerprint: String?
+    ) {
+        discoveryLock.lock()
+        let duplicateKeys = deviceMap.compactMap { key, dev -> String? in
+            if !dev.isDesktopHost && dev.isMacDevice && (dev.host == host || dev.name.caseInsensitiveCompare(cleanName) == .orderedSame) {
+                return key
+            }
+            return nil
+        }
+        for k in duplicateKeys {
+            deviceMap.removeValue(forKey: k)
+        }
+        
+        let keyId = (hostId?.isEmpty == false) ? "desktop_\(hostId!)" : "desktop_\(cleanName)"
+        let endpoint = nw_endpoint_create_host(host, "\(controlPort)")
+        let device = HSBDiscoveredAppleTV(
+            id: keyId,
+            name: cleanName,
+            host: host,
+            port: controlPort,
+            modelName: osName == "windows" ? "Windows PC" : "Mac Desktop",
+            isNativeAppleTV: false,
+            isBrowserApp: false,
+            isNativeAndroidTV: false,
+            androidRemotePort: 0,
+            isDesktopHost: true,
+            desktopOS: osName,
+            desktopPort: controlPort,
+            desktopStreamPort: streamPort,
+            desktopHostId: hostId,
+            desktopCertFingerprint: certFingerprint,
+            rawEndpoint: endpoint
+        )
+        deviceMap[keyId] = device
+        discoveryLock.unlock()
         notifyChange()
     }
     

@@ -14,6 +14,8 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
     @Published var browserDeviceName: String = ""
     @Published var isNativeConnected: Bool = false
     @Published var isTargetMac: Bool = false
+    @Published var isTargetDesktopHost: Bool = false
+    @Published var targetDesktopOS: String = "desktop"
     @Published var targetDeviceName: String = "Mac"
     @Published var nearbyDiscoveredBrowserTV: String? = nil
     
@@ -24,10 +26,17 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
         self.coordinator = coordinator
         self.state = coordinator.currentState
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        self.isTargetMac = coordinator.isCurrentTargetMac
-        self.targetDeviceName = coordinator.currentTargetDeviceName.isEmpty ? "Mac" : coordinator.currentTargetDeviceName
+        self.isTargetDesktopHost = coordinator.isCurrentTargetDesktopHost
+        self.targetDesktopOS = coordinator.currentTargetDesktopOS
+        self.isTargetMac = coordinator.isCurrentTargetMac && !coordinator.isCurrentTargetDesktopHost
+        self.targetDeviceName = coordinator.currentTargetDeviceName.isEmpty ? (coordinator.isCurrentTargetDesktopHost ? "电脑桌面" : "Mac") : coordinator.currentTargetDeviceName
         
-        if coordinator.isCurrentTargetMac {
+        if coordinator.isCurrentTargetDesktopHost {
+            self.isHSBBrowserConnected = false
+            self.isHSBBrowserReconnecting = false
+            self.browserDeviceName = ""
+            self.isNativeConnected = coordinator.desktopClient.isConnected
+        } else if coordinator.isCurrentTargetMac {
             self.isHSBBrowserConnected = false
             self.isHSBBrowserReconnecting = false
             self.browserDeviceName = ""
@@ -90,8 +99,15 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
     @objc private func handleConnectionStateNotification(_ note: Notification) {
         DispatchQueue.main.async {
             self.state = self.coordinator.currentState
-            self.isTargetMac = self.coordinator.isCurrentTargetMac
-            if self.coordinator.isCurrentTargetMac {
+            self.isTargetDesktopHost = self.coordinator.isCurrentTargetDesktopHost
+            self.targetDesktopOS = self.coordinator.currentTargetDesktopOS
+            self.isTargetMac = self.coordinator.isCurrentTargetMac && !self.coordinator.isCurrentTargetDesktopHost
+            if self.coordinator.isCurrentTargetDesktopHost {
+                self.isHSBBrowserConnected = false
+                self.isHSBBrowserReconnecting = false
+                self.browserDeviceName = ""
+                self.isNativeConnected = self.coordinator.desktopClient.isConnected
+            } else if self.coordinator.isCurrentTargetMac {
                 self.isHSBBrowserConnected = false
                 self.isHSBBrowserReconnecting = false
                 self.browserDeviceName = ""
@@ -127,8 +143,15 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
     func coordinator(_ coordinator: DualModeRemoteCoordinator, didChangeState state: HSBConnectionState) {
         DispatchQueue.main.async {
             self.state = state
-            self.isTargetMac = coordinator.isCurrentTargetMac
-            if coordinator.isCurrentTargetMac {
+            self.isTargetDesktopHost = coordinator.isCurrentTargetDesktopHost
+            self.targetDesktopOS = coordinator.currentTargetDesktopOS
+            self.isTargetMac = coordinator.isCurrentTargetMac && !coordinator.isCurrentTargetDesktopHost
+            if coordinator.isCurrentTargetDesktopHost {
+                self.isHSBBrowserConnected = false
+                self.isHSBBrowserReconnecting = false
+                self.browserDeviceName = ""
+                self.isNativeConnected = coordinator.desktopClient.isConnected
+            } else if coordinator.isCurrentTargetMac {
                 self.isHSBBrowserConnected = false
                 self.isHSBBrowserReconnecting = false
                 self.browserDeviceName = ""

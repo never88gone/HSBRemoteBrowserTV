@@ -427,7 +427,7 @@ public struct ModernHomeView: View {
     private func discoveredDevicesCard(minHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Text("Apple TV 硬件终端")
+                Text("大屏与桌面终端")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(DuoPalette.textPrimary)
                 
@@ -449,7 +449,7 @@ public struct ModernHomeView: View {
                     Image(systemName: "appletv.fill")
                         .font(.system(size: 32))
                         .foregroundColor(DuoPalette.textMuted)
-                    Text("正在搜索周边 Apple TV、Mac 与糖葫芦大屏设备...")
+                    Text("正在搜索周边 Apple TV、Windows / Mac 桌面宿主与大屏设备...")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundColor(DuoPalette.textSecondary)
                         .multilineTextAlignment(.center)
@@ -479,13 +479,14 @@ public struct ModernHomeView: View {
             viewModel.connect(to: device)
         } label: {
             HStack(spacing: 12) {
+                let isComputer = device.isDesktopHost || device.isMacDevice
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(device.isMacDevice ? DuoPalette.brandBlue.opacity(0.16) : DuoPalette.hawthornRed.opacity(0.16))
+                        .fill(isComputer ? DuoPalette.brandBlue.opacity(0.16) : DuoPalette.hawthornRed.opacity(0.16))
                         .frame(width: 40, height: 40)
                     Image(systemName: device.deviceCategoryIconName)
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(device.isMacDevice ? DuoPalette.brandBlue : DuoPalette.hawthornRed)
+                        .foregroundColor(isComputer ? DuoPalette.brandBlue : DuoPalette.hawthornRed)
                 }
                 
                 VStack(alignment: .leading, spacing: 3) {
@@ -539,7 +540,7 @@ public struct ModernHomeView: View {
                 Text("mDNS 零配置自动雷达发现")
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(DuoPalette.textPrimary)
-                Text("支持 Apple TV 原生伴侣协议、糖葫芦 TV/Browser 与 Mac 隔空播放接收器。")
+                Text("支持 Apple TV、Windows / Mac 桌面宿主（遥控/触控/监控）及糖葫芦 TV/Browser。")
                     .font(.system(size: 11.5))
                     .foregroundColor(DuoPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

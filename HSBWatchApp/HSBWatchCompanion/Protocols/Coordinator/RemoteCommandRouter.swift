@@ -17,8 +17,10 @@ public final class RemoteCommandRouter {
     private var screenClient: HSBBrowserProtocolClient { coordinator.screenClient }
     private var nativeClient: AppleTVNativeClient { coordinator.nativeClient }
     private var androidClient: AndroidTVNativeClient { coordinator.androidClient }
+    private var desktopClient: DesktopHostClient { coordinator.desktopClient }
     private var currentMode: HSBRemoteMode { coordinator.currentMode }
     private var isCurrentTargetMac: Bool { coordinator.isCurrentTargetMac }
+    private var isCurrentTargetDesktopHost: Bool { coordinator.isCurrentTargetDesktopHost }
     
     // 原生 Android TV 触控板滑动导航累加器（无大屏光标时提供 Google TV 风格滑动切焦点）
     private var androidSwipeAccumX: CGFloat = 0
@@ -27,6 +29,20 @@ public final class RemoteCommandRouter {
     
     // MARK: - D-pad & Select
     public func sendDPad(direction: DPadDirection, action: KeyAction = .tap) {
+        if isCurrentTargetDesktopHost {
+            if action == .tap || action == .press {
+                let k: String = {
+                    switch direction {
+                    case .up: return "up"
+                    case .down: return "down"
+                    case .left: return "left"
+                    case .right: return "right"
+                    }
+                }()
+                desktopClient.sendKey(k)
+            }
+            return
+        }
         if isCurrentTargetMac {
             switch direction {
             case .left:
@@ -88,6 +104,12 @@ public final class RemoteCommandRouter {
     }
     
     public func sendSelect(action: KeyAction = .tap) {
+        if isCurrentTargetDesktopHost {
+            if action == .tap || action == .press {
+                desktopClient.sendKey("enter")
+            }
+            return
+        }
         if isCurrentTargetMac {
             MacMediaCommandDispatcher.dispatchCommand("play_pause")
             return
@@ -116,6 +138,10 @@ public final class RemoteCommandRouter {
     
     // MARK: - Touchpad & Cursor
     public func sendCursorPan(dx: CGFloat, dy: CGFloat) {
+        if isCurrentTargetDesktopHost {
+            desktopClient.sendCursorMove(dx: dx, dy: dy)
+            return
+        }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
         // 核心修复：只要大屏通道（TLS 1.2专线）连通，必须无条件发送 mac_pan 驱动糖葫芦浏览器光标移动
@@ -161,6 +187,16 @@ public final class RemoteCommandRouter {
     }
     
     public func sendTap(mode: Int = 1, point: CGPoint? = nil) {
+        if isCurrentTargetDesktopHost {
+            if mode == 2 {
+                desktopClient.sendMouseClick(button: "left", count: 2)
+            } else if mode == 3 {
+                desktopClient.sendMouseClick(button: "right", count: 1)
+            } else {
+                desktopClient.sendMouseClick(button: "left", count: 1)
+            }
+            return
+        }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
         if screenClient.isConnected || legacyMgr.isConnected {
@@ -186,6 +222,10 @@ public final class RemoteCommandRouter {
     }
     
     public func sendScroll(dx: CGFloat, dy: CGFloat) {
+        if isCurrentTargetDesktopHost {
+            desktopClient.sendMouseScroll(dx: dx, dy: dy)
+            return
+        }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
         if screenClient.isConnected || legacyMgr.isConnected {
@@ -219,6 +259,10 @@ public final class RemoteCommandRouter {
     }
     
     public func sendDrag(state: DragState, dx: CGFloat, dy: CGFloat) {
+        if isCurrentTargetDesktopHost {
+            desktopClient.sendMouseDrag(state: state, dx: dx, dy: dy)
+            return
+        }
         let legacyMgr = HSBTVOSConnectionManager.shared()
         if screenClient.isConnected || legacyMgr.isConnected {
             screenClient.send(command: .drag(state: state, dx: dx, dy: dy))
@@ -234,6 +278,10 @@ public final class RemoteCommandRouter {
     }
     
     public func sendZoom(scale: CGFloat) {
+        if isCurrentTargetDesktopHost {
+            desktopClient.sendMouseZoom(scale: scale)
+            return
+        }
         let legacyMgr = HSBTVOSConnectionManager.shared()
         if screenClient.isConnected || legacyMgr.isConnected {
             screenClient.send(command: .zoom(scale: scale))
@@ -245,6 +293,10 @@ public final class RemoteCommandRouter {
     
     // MARK: - Text Input
     public func sendTextInput(text: String, isAtomicReplace: Bool = false) {
+        if isCurrentTargetDesktopHost {
+            desktopClient.sendText(text)
+            return
+        }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
         if androidClient.isConnected && !screenClient.isConnected && !legacyMgr.isConnected {
@@ -262,6 +314,15 @@ public final class RemoteCommandRouter {
     }
     
     public func sendKeyCommand(key: SpecialKey) {
+        if isCurrentTargetDesktopHost {
+            switch key {
+            case .enter: desktopClient.sendKey("enter")
+            case .backspace: desktopClient.sendKey("backspace")
+            case .escape: desktopClient.sendKey("escape")
+            case .space: desktopClient.sendKey("space")
+            }
+            return
+        }
         if isCurrentTargetMac {
             switch key {
             case .enter, .space:
@@ -304,6 +365,24 @@ public final class RemoteCommandRouter {
     
     // MARK: - System Keys (全量支持短按、长按按下/释放动作)
     public func sendSystemKey(_ key: SystemKey, action: KeyAction = .tap) {
+        if isCurrentTargetDesktopHost {
+            guard action == .tap || action == .press else { return }
+            switch key {
+            case .home: desktopClient.sendRemoteAction("show_desktop")
+            case .menu: desktopClient.sendKey("escape")
+            case .volumeUp: desktopClient.sendRemoteAction("vol_up")
+            case .volumeDown: desktopClient.sendRemoteAction("vol_down")
+            case .mute: desktopClient.sendRemoteAction("mute")
+            case .playPause: desktopClient.sendRemoteAction("play_pause")
+            case .up: desktopClient.sendKey("up")
+            case .down: desktopClient.sendKey("down")
+            case .left: desktopClient.sendKey("left")
+            case .right: desktopClient.sendKey("right")
+            case .select: desktopClient.sendKey("enter")
+            case .power: desktopClient.sendPowerAction("lock")
+            }
+            return
+        }
         if isCurrentTargetMac {
             switch key {
             case .home:

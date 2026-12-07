@@ -135,7 +135,9 @@ public final class ModernHomeViewModel: ObservableObject {
         }
         
         connectingDeviceHost = device.host
-        if device.isNativeAndroidTV {
+        if device.isDesktopHost {
+            tvStatusText = hsbL("🟡 Connecting Desktop \(device.name)...", "🟡 正在连接电脑宿主 \(device.name)...")
+        } else if device.isNativeAndroidTV {
             tvStatusText = hsbL("🟡 Pairing/Connecting Android TV \(device.name)...", "🟡 正在连接原生 Android TV \(device.name)...")
         } else if device.isAndroidTV {
             tvStatusText = hsbL("🟡 Connecting to Android TV \(device.name)...", "🟡 正在连接 Android TV \(device.name)...")
@@ -151,7 +153,10 @@ public final class ModernHomeViewModel: ObservableObject {
                 guard let self = self else { return }
                 self.connectingDeviceHost = nil
                 if success {
-                    if device.isMacDevice {
+                    if device.isDesktopHost {
+                        self.tvStatusText = hsbL("🟢 Connected to Desktop \(device.name)", "🟢 已连接桌面端 \(device.name)")
+                        self.tvStatusColor = DuoPalette.readyGreen
+                    } else if device.isMacDevice {
                         let isRouted = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: device.name)
                         if isRouted {
                             self.tvStatusText = hsbL("🟢 AirPlay connected to \(device.name)", "🟢 已隔空投送至 \(device.name)")
@@ -183,7 +188,12 @@ public final class ModernHomeViewModel: ObservableObject {
     
     private func presentConnectionFailureGuide(for device: HSBDiscoveredAppleTV) {
         failedDeviceForRetry = device
-        if device.isNativeAndroidTV {
+        if device.isDesktopHost {
+            let osLabel = (device.desktopOS ?? "").lowercased() == "windows" ? "Windows" : "macOS"
+            failureAlertTitle = "桌面宿主连接指引"
+            failureAlertMessage = "未能连接到 \(osLabel) 电脑 “\(device.name)”。\n\n• 扫码或配对码验证：\n请确认电脑已运行【糖葫芦遥控器】桌面端，可点击下方【📷 扫码连接】直接扫描桌面窗口中的二维码，或重试后输入 6 位配对码；\n\n• 网络与权限检查：\n请确认手机与电脑在同一 Wi-Fi 局域网，且未开启电脑防火墙拦截端口 \(device.desktopPort)。"
+            showsQRScannerButtonInFailureAlert = true
+        } else if device.isNativeAndroidTV {
             failureAlertTitle = hsbL("原生 Android TV 连接指引", "原生 Android TV 连接指引")
             failureAlertMessage = "未能与 Android TV “\(device.name)” 建立系统原生遥控连接。\n\n• 如为首次连接或配对码有误：\n请点击【🔄 重试连接】，电视屏幕将弹出 6 位字母/数字配对码（如 A1B2C3），在手机正确输入即可永久免密连接；\n\n• 检查系统与网络：\n请确保电视已开机，且与手机处于同一 Wi-Fi 局域网（Android TV 系统需保留 Google TV / Android TV Remote Service 开启）。"
             showsQRScannerButtonInFailureAlert = device.isBrowserApp

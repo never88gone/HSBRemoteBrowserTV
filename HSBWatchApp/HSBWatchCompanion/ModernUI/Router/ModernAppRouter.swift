@@ -83,6 +83,14 @@ public final class HSBAppRouter: ObservableObject {
             }
             .store(in: &cancellables)
         
+        // 电脑端扫码连接成功自动跳入桌面控制台
+        nc.publisher(for: Notification.Name("HSBDesktopQRConnectedNotification"))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.push(.remote)
+            }
+            .store(in: &cancellables)
+        
         // 深度链接或快捷动作触发页面导航 (兼容 name 与 page 两种键名)
         nc.publisher(for: Notification.Name("HSBNavigateToPageNotification"))
             .receive(on: RunLoop.main)
@@ -178,8 +186,8 @@ public final class HSBAppRouter: ObservableObject {
         
         Log.companion.report("Router: Handling deep link URL -> \(url.absoluteString)")
         
-        if host == "pair" {
-            HSBTVOSConnectionManager.shared().connect(toPairingURL: url)
+        if host == "pair" || host == "desktop" {
+            DualModeRemoteCoordinator.shared.handleScannedPairingURL(url)
             return
         }
         

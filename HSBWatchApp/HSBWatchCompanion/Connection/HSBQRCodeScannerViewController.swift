@@ -280,7 +280,8 @@ import AVFoundation
         
         guard let url = URL(string: stringValue),
               url.scheme?.lowercased() == "hsbremote",
-              url.host?.lowercased() == "pair" else {
+              let hostLower = url.host?.lowercased(),
+              (hostLower == "pair" || hostLower == "desktop") else {
             // 非合法糖葫芦配对码，震动提示一次但保持继续扫描
             return
         }

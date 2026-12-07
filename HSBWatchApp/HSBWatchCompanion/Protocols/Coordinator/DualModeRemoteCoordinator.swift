@@ -16,6 +16,7 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     public let screenClient = HSBBrowserProtocolClient()
     public let nativeClient = AppleTVNativeClient()
     public let androidClient = AndroidTVNativeClient()
+    public let desktopClient = DesktopHostClient()
     public let stateMachine = HSBConnectionStateMachine()
     public private(set) lazy var router = RemoteCommandRouter(coordinator: self)
     
@@ -24,26 +25,37 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     
     // 当前目标设备类型与上下文
     public var isCurrentTargetMac: Bool = false
+    public var isCurrentTargetDesktopHost: Bool = false
+    public var currentTargetDesktopOS: String = "desktop"
     public var isCurrentTargetAndroidTV: Bool = false
     public var isCurrentTargetNativeAndroidTV: Bool = false
     public var currentTargetDeviceName: String = ""
     public var currentTargetHost: String = ""
     
     public var isAnyNativeConnected: Bool {
-        return nativeClient.isConnected || androidClient.isConnected
+        return nativeClient.isConnected || androidClient.isConnected || desktopClient.isConnected
     }
     
     public var isAnyNativePairing: Bool {
-        return nativeClient.isPairing || androidClient.isPairing
+        return nativeClient.isPairing || androidClient.isPairing || desktopClient.isPairing
     }
     
     public func setCurrentTarget(device: HSBDiscoveredAppleTV) {
-        self.isCurrentTargetMac = device.isMacDevice
+        self.isCurrentTargetDesktopHost = device.isDesktopHost
+        self.currentTargetDesktopOS = device.desktopOS ?? "desktop"
+        self.isCurrentTargetMac = device.isMacDevice && !device.isDesktopHost
         self.isCurrentTargetAndroidTV = device.isAndroidTV
         self.isCurrentTargetNativeAndroidTV = device.isNativeAndroidTV
         self.currentTargetDeviceName = device.name
         self.currentTargetHost = device.host
-        if device.isMacDevice {
+        if device.isDesktopHost {
+            self.nativeClient.disconnect(userInitiated: true)
+            self.androidClient.disconnect(userInitiated: true)
+            self.screenClient.disconnect()
+            self.currentMode = .nativeOnly
+            self.stateMachine.handle(event: .requestConnect(deviceName: device.name, mode: .nativeOnly))
+        } else if device.isMacDevice {
+            self.desktopClient.disconnect(userInitiated: true)
             self.nativeClient.disconnect(userInitiated: true)
             self.androidClient.disconnect(userInitiated: true)
             MacMediaCommandDispatcher.currentTargetHost = device.host
@@ -69,15 +81,18 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
                 )
             }
         } else if device.isNativeAndroidTV {
+            self.desktopClient.disconnect(userInitiated: true)
             self.nativeClient.disconnect(userInitiated: true)
             self.currentMode = device.isBrowserApp ? .dual : .nativeOnly
             self.stateMachine.handle(event: .requestConnect(deviceName: device.name, mode: self.currentMode))
         } else if device.isAndroidTV {
+            self.desktopClient.disconnect(userInitiated: true)
             self.nativeClient.disconnect(userInitiated: true)
             self.androidClient.disconnect(userInitiated: true)
             self.currentMode = .screenOnly
             self.stateMachine.handle(event: .requestConnect(deviceName: device.name, mode: .screenOnly))
         } else {
+            self.desktopClient.disconnect(userInitiated: true)
             self.androidClient.disconnect(userInitiated: true)
         }
     }
@@ -89,12 +104,14 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     private var pendingPINCompletion: ((String) -> Void)?
     private var pendingPINDeviceName: String?
     private var pendingPINIsAndroidTV: Bool = false
+    private var pendingPINIsDesktopHost: Bool = false
     
     public override init() {
         super.init()
         screenClient.delegate = self
         nativeClient.delegate = self
         androidClient.delegate = self
+        desktopClient.delegate = self
         stateMachine.delegate = self
         
         setupUnifiedConnectionObserver()
@@ -124,7 +141,7 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     }
     
     @objc private func handleUnifiedConnectionStateChanged(_ note: Notification) {
-        guard !isCurrentTargetMac else {
+        guard !isCurrentTargetMac, !isCurrentTargetDesktopHost else {
             return
         }
         let legacyMgr = HSBTVOSConnectionManager.shared()
@@ -215,10 +232,74 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         androidClient.connect(host: host, deviceName: deviceName, port: port)
     }
     
+    public func connectToDesktopHost(
+        host: String,
+        controlPort: UInt16 = HSBRemoteConstants.desktopDefaultControlPort,
+        streamPort: UInt16 = HSBRemoteConstants.desktopDefaultStreamPort,
+        deviceName: String,
+        osName: String = "desktop",
+        hostId: String? = nil,
+        qrPIN: String? = nil,
+        expectedFingerprint: String? = nil
+    ) {
+        self.isCurrentTargetDesktopHost = true
+        self.isCurrentTargetMac = false
+        self.isCurrentTargetAndroidTV = false
+        self.isCurrentTargetNativeAndroidTV = false
+        self.currentTargetDeviceName = deviceName
+        self.currentTargetHost = host
+        self.currentTargetDesktopOS = osName
+        self.currentMode = .nativeOnly
+        desktopClient.connect(
+            host: host,
+            controlPort: controlPort,
+            streamPort: streamPort,
+            deviceName: deviceName,
+            osName: osName,
+            hostId: hostId,
+            qrPIN: qrPIN,
+            expectedFingerprint: expectedFingerprint
+        )
+    }
+    
+    public func handleScannedPairingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "hsbremote" else { return }
+        if url.host?.lowercased() == "desktop" {
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let items = comps?.queryItems ?? []
+            func q(_ k: String) -> String? { items.first(where: { $0.name == k })?.value }
+            guard let host = q("host"), !host.isEmpty else { return }
+            let port = UInt16(q("port") ?? "") ?? HSBRemoteConstants.desktopDefaultControlPort
+            let sPort = UInt16(q("streamPort") ?? "") ?? HSBRemoteConstants.desktopDefaultStreamPort
+            let name = q("name") ?? "电脑桌面"
+            let os = q("os") ?? "desktop"
+            let hostId = q("id")
+            let pin = q("pin")
+            let fp = q("fp")
+            connectToDesktopHost(
+                host: host,
+                controlPort: port,
+                streamPort: sPort,
+                deviceName: name,
+                osName: os,
+                hostId: hostId,
+                qrPIN: pin,
+                expectedFingerprint: fp
+            )
+            NotificationCenter.default.post(
+                name: Notification.Name("HSBDesktopQRConnectedNotification"),
+                object: self,
+                userInfo: ["name": name, "host": host]
+            )
+            return
+        }
+        HSBTVOSConnectionManager.shared().connect(toPairingURL: url)
+    }
+    
     // MARK: - Auto Discovery & Quick Reconnect
     @MainActor
     public func startAutoDiscoveryAndConnect() {
-        guard !isCurrentTargetMac else {
+        guard !isCurrentTargetMac, !isCurrentTargetDesktopHost else {
             return
         }
         guard !isAnyNativeConnected, !isAnyNativePairing else {
@@ -246,10 +327,10 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         NSLog("[DualMode] Starting TV Bonjour hardware scan...")
         HSBAppleTVDiscovery.shared.startScanning(observerId: "coordinator") { [weak self] devices in
             guard let self = self else { return }
-            guard !self.isCurrentTargetMac else { return }
+            guard !self.isCurrentTargetMac, !self.isCurrentTargetDesktopHost else { return }
             guard !self.isAnyNativeConnected, !self.isAnyNativePairing else { return }
             
-            let tvCandidates = devices.filter { !$0.isMacDevice }
+            let tvCandidates = devices.filter { !$0.isMacDevice && !$0.isDesktopHost }
             // 仅对已配对过的设备自动恢复连接
             if let pairedApple = tvCandidates.first(where: { $0.isNativeAppleTV && self.nativeClient.credentialStore.hasCredentials(for: $0.name) }) {
                 NSLog("[DualMode] Auto-reconnecting to paired Apple TV: %@", pairedApple.name)
@@ -268,11 +349,13 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         screenClient.disconnect()
         nativeClient.disconnect(userInitiated: true)
         androidClient.disconnect(userInitiated: true)
+        desktopClient.disconnect(userInitiated: true)
         let legacyMgr = HSBTVOSConnectionManager.shared()
         if legacyMgr.isConnected {
             legacyMgr.disconnect()
         }
         self.isCurrentTargetMac = false
+        self.isCurrentTargetDesktopHost = false
         self.isCurrentTargetAndroidTV = false
         self.isCurrentTargetNativeAndroidTV = false
         self.currentTargetDeviceName = ""
@@ -430,6 +513,15 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     }
     
     public func submitNativePIN(_ pin: String, completion: ((Bool) -> Void)? = nil) {
+        if desktopClient.isPairing || pendingPINIsDesktopHost {
+            desktopClient.submitPIN(pin) { [weak self] success in
+                if success {
+                    self?.stateMachine.handle(event: .pairingSucceeded)
+                }
+                completion?(success)
+            }
+            return
+        }
         if androidClient.isPairing || pendingPINIsAndroidTV {
             androidClient.submitPIN(pin) { [weak self] success in
                 if success {
@@ -450,6 +542,7 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     @objc public func clearNativeCredentials(for deviceName: String) {
         nativeClient.clearCredentials(for: deviceName)
         androidClient.clearCredentials(for: deviceName)
+        desktopClient.clearCredentials(for: deviceName)
     }
 }
 
@@ -491,15 +584,17 @@ extension DualModeRemoteCoordinator {
         if currentMode == .nativeOnly || currentMode == .dual {
             switch state {
             case .ready(let name, _):
-                if name.lowercased().contains("mac") {
-                    self.isCurrentTargetMac = true
+                if !self.isCurrentTargetDesktopHost {
+                    if name.lowercased().contains("mac") {
+                        self.isCurrentTargetMac = true
+                    }
+                    UserDefaults.standard.set(name, forKey: "HSBLastConnectedTVName")
+                    UserDefaults.standard.set(isAndroid, forKey: "HSBLastConnectedTVIsAndroid")
+                    if let h = host {
+                        UserDefaults.standard.set(h, forKey: "HSBLastConnectedTVHost")
+                    }
                 }
                 self.currentTargetDeviceName = name
-                UserDefaults.standard.set(name, forKey: "HSBLastConnectedTVName")
-                UserDefaults.standard.set(isAndroid, forKey: "HSBLastConnectedTVIsAndroid")
-                if let h = host {
-                    UserDefaults.standard.set(h, forKey: "HSBLastConnectedTVHost")
-                }
                 let targetMode: HSBRemoteMode = (currentMode == .dual && screenClient.isConnected) ? .dual : .nativeOnly
                 stateMachine.handle(event: .socketConnected(deviceName: name, mode: targetMode))
                 delegate?.coordinator(self, didChangeState: .ready(deviceName: name, mode: targetMode))
@@ -526,17 +621,19 @@ extension DualModeRemoteCoordinator {
         }
     }
     
-    fileprivate func presentNativePINPrompt(deviceName: String, isAndroidTV: Bool, completion: @escaping (String) -> Void) {
+    fileprivate func presentNativePINPrompt(deviceName: String, isAndroidTV: Bool, isDesktopHost: Bool = false, completion: @escaping (String) -> Void) {
         self.pendingPINCompletion = completion
         self.pendingPINDeviceName = deviceName
         self.pendingPINIsAndroidTV = isAndroidTV
+        self.pendingPINIsDesktopHost = isDesktopHost
         
         DispatchQueue.main.async {
-            HSBNativePINAlertPresenter.shared.presentPINAlert(deviceName: deviceName, isAndroidTV: isAndroidTV) { [weak self] pin in
-                NSLog("[TV_CONNECT] PIN entered (android=%d): %@, submitting to client", isAndroidTV ? 1 : 0, pin)
+            HSBNativePINAlertPresenter.shared.presentPINAlert(deviceName: deviceName, isAndroidTV: isAndroidTV, isDesktopHost: isDesktopHost) { [weak self] pin in
+                NSLog("[TV_CONNECT] PIN entered (android=%d, desktop=%d): %@, submitting to client", isAndroidTV ? 1 : 0, isDesktopHost ? 1 : 0, pin)
                 self?.pendingPINCompletion = nil
                 self?.pendingPINDeviceName = nil
                 self?.pendingPINIsAndroidTV = false
+                self?.pendingPINIsDesktopHost = false
                 completion(pin)
             }
         }
@@ -544,7 +641,7 @@ extension DualModeRemoteCoordinator {
         NotificationCenter.default.post(
             name: Notification.Name("HSBAppleTVNativePINRequiredNotification"),
             object: self,
-            userInfo: ["name": deviceName, "isAndroidTV": isAndroidTV]
+            userInfo: ["name": deviceName, "isAndroidTV": isAndroidTV, "isDesktopHost": isDesktopHost]
         )
     }
     
@@ -555,12 +652,14 @@ extension DualModeRemoteCoordinator {
             return
         }
         let isAndroid = pendingPINIsAndroidTV
-        let name = pendingPINDeviceName ?? (isAndroid ? "Android TV" : "Apple TV")
-        NSLog("[DualMode] Reopening native PIN alert for %@ (android=%d)", name, isAndroid ? 1 : 0)
-        HSBNativePINAlertPresenter.shared.presentPINAlert(deviceName: name, isAndroidTV: isAndroid) { [weak self] pin in
+        let isDesktop = pendingPINIsDesktopHost
+        let name = pendingPINDeviceName ?? (isDesktop ? "电脑桌面" : (isAndroid ? "Android TV" : "Apple TV"))
+        NSLog("[DualMode] Reopening native PIN alert for %@ (android=%d, desktop=%d)", name, isAndroid ? 1 : 0, isDesktop ? 1 : 0)
+        HSBNativePINAlertPresenter.shared.presentPINAlert(deviceName: name, isAndroidTV: isAndroid, isDesktopHost: isDesktop) { [weak self] pin in
             self?.pendingPINCompletion = nil
             self?.pendingPINDeviceName = nil
             self?.pendingPINIsAndroidTV = false
+            self?.pendingPINIsDesktopHost = false
             completion(pin)
         }
     }
@@ -591,6 +690,20 @@ extension DualModeRemoteCoordinator: AndroidTVNativeClientDelegate {
         let name = client.currentDeviceName ?? fallback
         NSLog("[AndroidTV_CONNECT] Native PIN required for %@. Presenting hex PIN alert...", name)
         presentNativePINPrompt(deviceName: name, isAndroidTV: true, completion: completion)
+    }
+}
+
+extension DualModeRemoteCoordinator: DesktopHostClientDelegate {
+    public func desktopClient(_ client: DesktopHostClient, didChangeState state: HSBConnectionState) {
+        NSLog("[DualMode] desktopClient didChangeState: %@", "\(state)")
+        handleNativeClientStateChange(state, host: client.currentHost, isAndroid: false)
+    }
+    
+    public func desktopClient(_ client: DesktopHostClient, didRequirePINCompletion completion: @escaping (String) -> Void) {
+        let fallback = currentTargetDeviceName.isEmpty ? "电脑桌面" : currentTargetDeviceName
+        let name = client.currentDeviceName ?? fallback
+        NSLog("[Desktop_CONNECT] 6-digit PIN required for %@. Presenting Desktop PIN alert...", name)
+        presentNativePINPrompt(deviceName: name, isAndroidTV: false, isDesktopHost: true, completion: completion)
     }
 }
 

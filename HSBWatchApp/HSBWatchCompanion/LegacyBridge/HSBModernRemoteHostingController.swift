@@ -172,19 +172,21 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
         completion: ((Bool, String?) -> Void)? = nil
     ) {
         // 1. 如果原生通道已连通当前设备，直接主线程完成
+        let isDesktopConnected = DualModeRemoteCoordinator.shared.desktopClient.isConnected &&
+                                 DualModeRemoteCoordinator.shared.desktopClient.currentHost == device.host
         let isAppleConnected = DualModeRemoteCoordinator.shared.nativeClient.isConnected &&
                                DualModeRemoteCoordinator.shared.nativeClient.currentHost == device.host
         let isAndroidConnected = DualModeRemoteCoordinator.shared.androidClient.isConnected &&
                                  DualModeRemoteCoordinator.shared.androidClient.currentHost == device.host
-        if isAppleConnected || isAndroidConnected {
+        if isDesktopConnected || isAppleConnected || isAndroidConnected {
             DispatchQueue.main.async {
                 completion?(true, nil)
             }
             return
         }
         
-        // 方案 A：针对 macOS 隔空播放设备直连，进行真实服务探活与就绪
-        if device.isMacDevice {
+        // 方案 A：针对免装软件的 macOS 隔空播放设备直连，进行真实服务探活与就绪
+        if !device.isDesktopHost && device.isMacDevice {
             DualModeRemoteCoordinator.shared.setCurrentTarget(device: device)
             MacMediaCommandDispatcher.verifyAirPlayReceiverService(host: device.host) { isOnline in
                 DispatchQueue.main.async {
@@ -378,7 +380,19 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
         
         // 5. 触发原生通道连接与待机唤醒
         DualModeRemoteCoordinator.shared.setCurrentTarget(device: device)
-        if device.isNativeAndroidTV {
+        if device.isDesktopHost {
+            let ctrlPort = device.desktopPort > 0 ? device.desktopPort : HSBRemoteConstants.desktopDefaultControlPort
+            let strmPort = device.desktopStreamPort > 0 ? device.desktopStreamPort : HSBRemoteConstants.desktopDefaultStreamPort
+            DualModeRemoteCoordinator.shared.connectToDesktopHost(
+                host: device.host,
+                controlPort: ctrlPort,
+                streamPort: strmPort,
+                deviceName: device.name,
+                osName: device.desktopOS ?? "desktop",
+                hostId: device.desktopHostId,
+                expectedFingerprint: device.desktopCertFingerprint
+            )
+        } else if device.isNativeAndroidTV {
             DualModeRemoteCoordinator.shared.currentMode = device.isBrowserApp ? .dual : .nativeOnly
             let androidPort = device.androidRemotePort > 0 ? device.androidRemotePort : HSBRemoteConstants.androidTVDefaultPort
             DualModeRemoteCoordinator.shared.connectToAndroidNative(host: device.host, deviceName: device.name, port: androidPort)
@@ -529,7 +543,7 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
 extension HSBModernRemoteHostingController: HSBQRCodeScannerDelegate {
     public func qrCodeScanner(_ scanner: HSBQRCodeScannerViewController, didScanPairingURL url: URL) {
         scanner.dismiss(animated: true) {
-            HSBTVOSConnectionManager.shared().connect(toPairingURL: url)
+            DualModeRemoteCoordinator.shared.handleScannedPairingURL(url)
         }
     }
     

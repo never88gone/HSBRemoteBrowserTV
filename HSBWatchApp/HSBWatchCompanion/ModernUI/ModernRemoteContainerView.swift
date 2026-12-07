@@ -35,54 +35,74 @@ public struct ModernRemoteContainerView: View {
                 let isWideDuoDisplay = geometry.size.width >= 550
                 
                 if isWideDuoDisplay && !isTrackpadFullScreen {
-                    // === V2 iPhone Duo 展开态双栏零空白：顶部双感知条 + 跨折痕双栏 + 右下 L 型避让 4 键操作台 ===
-                    ZStack(alignment: .bottomTrailing) {
-                        VStack(spacing: 14) {
-                            DuoAmbientTopStrip(
-                                coordinatorObserver: coordinatorObserver,
-                                selectedMainTab: selectedMainTab,
-                                selectedControlTab: selectedControlTab,
-                                showingBrowserGuide: $showingBrowserGuide,
-                                showingSystemGuide: $showingSystemGuide
-                            )
-                            
-                            if selectedMainTab == 0 || coordinatorObserver.isTargetMac {
-                                remoteScenarioPanel(
-                                    availableHeight: max(320, geometry.size.height - 92),
-                                    isWideDuo: true
+                    // === V2 iPhone Duo 展开态双栏零空白：桌面宿主全功能控制台 或 TV 双栏 ===
+                    if coordinatorObserver.isTargetDesktopHost {
+                        ModernDesktopContainerView(
+                            isWideDuo: true,
+                            onToggleKeyboard: {
+                                withAnimation(.easeInOut(duration: 0.25)) {
+                                    lightHaptic.impactOccurred()
+                                    isKeyboardPresented.toggle()
+                                }
+                            },
+                            onDismiss: {
+                                DualModeRemoteCoordinator.shared.disconnectAll()
+                                NotificationCenter.default.post(name: Notification.Name("HSBExitRemotePageNotification"), object: nil)
+                            }
+                        )
+                        .padding(.horizontal, DuoMetrics.outerPadding)
+                        .padding(.vertical, 10)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                    } else {
+                        ZStack(alignment: .bottomTrailing) {
+                            VStack(spacing: 14) {
+                                DuoAmbientTopStrip(
+                                    coordinatorObserver: coordinatorObserver,
+                                    selectedMainTab: selectedMainTab,
+                                    selectedControlTab: selectedControlTab,
+                                    showingBrowserGuide: $showingBrowserGuide,
+                                    showingSystemGuide: $showingSystemGuide
                                 )
-                            } else {
-                                ModernAppGridView(isWideDuo: true) { app in
-                                    DualModeRemoteCoordinator.shared.launchApp(bundleID: app.bundleID, url: app.url)
-                                    withAnimation(.easeInOut(duration: 0.25)) {
-                                        selectedControlTab = app.targetMode
-                                        selectedMainTab = 0
+                                
+                                if selectedMainTab == 0 || coordinatorObserver.isTargetMac {
+                                    remoteScenarioPanel(
+                                        availableHeight: max(320, geometry.size.height - 92),
+                                        isWideDuo: true
+                                    )
+                                } else {
+                                    ModernAppGridView(isWideDuo: true) { app in
+                                        DualModeRemoteCoordinator.shared.launchApp(bundleID: app.bundleID, url: app.url)
+                                        withAnimation(.easeInOut(duration: 0.25)) {
+                                            selectedControlTab = app.targetMode
+                                            selectedMainTab = 0
+                                        }
                                     }
                                 }
                             }
+                            .padding(.leading, DuoMetrics.outerPadding)
+                            .padding(.trailing, DuoMetrics.trailingPadding)
+                            .padding(.top, 12)
+                            .padding(.bottom, 14)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            
+                            // 右下角纯扁平 4 键黄金操作台 (无电池 / 无返回键 / 无背景框)
+                            DuoTrailingSidebarView(
+                                coordinatorObserver: coordinatorObserver,
+                                selectedMainTab: $selectedMainTab,
+                                selectedControlTab: $selectedControlTab,
+                                showingBrowserGuide: $showingBrowserGuide,
+                                showingSystemGuide: $showingSystemGuide
+                            )
+                            .padding(.trailing, DuoMetrics.trailingPadding)
+                            .padding(.bottom, 18)
                         }
-                        .padding(.leading, DuoMetrics.outerPadding)
-                        .padding(.trailing, DuoMetrics.trailingPadding)
-                        .padding(.top, 12)
-                        .padding(.bottom, 14)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        
-                        // 右下角纯扁平 4 键黄金操作台 (无电池 / 无返回键 / 无背景框)
-                        DuoTrailingSidebarView(
-                            coordinatorObserver: coordinatorObserver,
-                            selectedMainTab: $selectedMainTab,
-                            selectedControlTab: $selectedControlTab,
-                            showingBrowserGuide: $showingBrowserGuide,
-                            showingSystemGuide: $showingSystemGuide
-                        )
-                        .padding(.trailing, DuoMetrics.trailingPadding)
-                        .padding(.bottom, 18)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
                     }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
                 } else {
                     // === 普通 iPhone / iPhone Duo 外屏折叠态：经典优雅的顶部水平导航条与切换器 ===
-                    VStack(spacing: (isTrackpadFullScreen || coordinatorObserver.isTargetMac) ? 4 : (geometry.size.height < 700 ? 6 : 10)) {
-                        if !isTrackpadFullScreen && !coordinatorObserver.isTargetMac {
+                    let isDirectComputer = coordinatorObserver.isTargetMac || coordinatorObserver.isTargetDesktopHost
+                    VStack(spacing: (isTrackpadFullScreen || isDirectComputer) ? 4 : (geometry.size.height < 700 ? 6 : 10)) {
+                        if !isTrackpadFullScreen && !isDirectComputer {
                             // 1. 顶部紧凑双模流线型状态栏 (居中双胶囊排布：大屏通道 + 系统原生通道)
                             ModernRemoteStatusTopBar(
                                 coordinatorObserver: coordinatorObserver,
@@ -100,10 +120,10 @@ public struct ModernRemoteContainerView: View {
                         }
                         
                         // 3. 主体内容区：遥控操作台 vs 应用生态网格
-                        if selectedMainTab == 0 || isTrackpadFullScreen || coordinatorObserver.isTargetMac {
+                        if selectedMainTab == 0 || isTrackpadFullScreen || isDirectComputer {
                             // 遥控操作台 (含情境微操模式切换与交互面板)
                             VStack(spacing: isTrackpadFullScreen ? 2 : (geometry.size.height < 700 ? 6 : 8)) {
-                                if !coordinatorObserver.isTargetMac && !isTrackpadFullScreen {
+                                if !isDirectComputer && !isTrackpadFullScreen {
                                     Picker("遥控形态", selection: $selectedControlTab) {
                                         Text("系统").tag(0)
                                         Text("触控").tag(1)
@@ -167,7 +187,7 @@ public struct ModernRemoteContainerView: View {
                             }
                         }
                     }
-                    .padding(.top, isTrackpadFullScreen ? 0 : (coordinatorObserver.isTargetMac ? 12 : 4))
+                    .padding(.top, isTrackpadFullScreen ? 0 : (isDirectComputer ? 8 : 4))
                     .padding(.bottom, isTrackpadFullScreen ? 2 : 6)
                     .frame(maxWidth: geometry.size.width >= 550 ? 560 : .infinity)
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
@@ -188,13 +208,13 @@ public struct ModernRemoteContainerView: View {
                         isPresented: $isKeyboardPresented,
                         onTextChange: { text, isMarked in
                             let isAndroidDirect = DualModeRemoteCoordinator.shared.androidClient.isConnected && !coordinatorObserver.isHSBBrowserConnected
-                            if !coordinatorObserver.isTargetMac && !isAndroidDirect {
+                            if !coordinatorObserver.isTargetMac && !coordinatorObserver.isTargetDesktopHost && !isAndroidDirect {
                                 textInputManager.handleTextChanged(newText: text, hasMarkedText: isMarked)
                             }
                         },
                         onSubmitText: { committedText in
                             let isAndroidDirect = DualModeRemoteCoordinator.shared.androidClient.isConnected && !coordinatorObserver.isHSBBrowserConnected
-                            if coordinatorObserver.isTargetMac || isAndroidDirect {
+                            if coordinatorObserver.isTargetMac || coordinatorObserver.isTargetDesktopHost || isAndroidDirect {
                                 DualModeRemoteCoordinator.shared.sendTextInput(text: committedText)
                                 if isAndroidDirect {
                                     DualModeRemoteCoordinator.shared.sendKeyCommand(key: .enter)
@@ -280,8 +300,11 @@ public struct ModernRemoteContainerView: View {
         .onAppear {
             setupTextInputManager()
             
-            // 若当前目标为 Mac 电脑，严格跳过 Apple TV 与 TV 浏览器大屏通道的自动重连
-            guard !coordinatorObserver.isTargetMac && !DualModeRemoteCoordinator.shared.isCurrentTargetMac else {
+            // 若当前目标为桌面宿主或 Mac 电脑，严格跳过 Apple TV 与 TV 浏览器大屏通道的自动重连
+            guard !coordinatorObserver.isTargetMac &&
+                  !coordinatorObserver.isTargetDesktopHost &&
+                  !DualModeRemoteCoordinator.shared.isCurrentTargetMac &&
+                  !DualModeRemoteCoordinator.shared.isCurrentTargetDesktopHost else {
                 return
             }
             
@@ -296,6 +319,12 @@ public struct ModernRemoteContainerView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            guard !coordinatorObserver.isTargetMac &&
+                  !coordinatorObserver.isTargetDesktopHost &&
+                  !DualModeRemoteCoordinator.shared.isCurrentTargetMac &&
+                  !DualModeRemoteCoordinator.shared.isCurrentTargetDesktopHost else {
+                return
+            }
             if !coordinatorObserver.isNativeConnected {
                 startNativeAppleTVAutoConnect()
             }
@@ -369,7 +398,22 @@ public struct ModernRemoteContainerView: View {
     @ViewBuilder
     private func remoteScenarioPanel(availableHeight: CGFloat, isWideDuo: Bool = false) -> some View {
         ZStack {
-            if coordinatorObserver.isTargetMac {
+            if coordinatorObserver.isTargetDesktopHost {
+                // 方案 B：糖葫芦桌面宿主全功能控制台（Windows / macOS 遥控、触控板、控制面板、监控器）
+                ModernDesktopContainerView(
+                    isWideDuo: isWideDuo,
+                    onToggleKeyboard: {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            lightHaptic.impactOccurred()
+                            isKeyboardPresented.toggle()
+                        }
+                    },
+                    onDismiss: {
+                        DualModeRemoteCoordinator.shared.disconnectAll()
+                        NotificationCenter.default.post(name: Notification.Name("HSBExitRemotePageNotification"), object: nil)
+                    }
+                )
+            } else if coordinatorObserver.isTargetMac {
                 // 方案 A：macOS 原生媒体控制中心 (免装软件原生直连)
                 MacOSMediaRemoteView(deviceName: coordinatorObserver.targetDeviceName, isWideDuo: isWideDuo) {
                     DualModeRemoteCoordinator.shared.disconnectAll()
@@ -406,7 +450,8 @@ public struct ModernRemoteContainerView: View {
     private func startNativeAppleTVAutoConnect() {
         guard !DualModeRemoteCoordinator.shared.isAnyNativeConnected,
               !DualModeRemoteCoordinator.shared.isAnyNativePairing,
-              !DualModeRemoteCoordinator.shared.isCurrentTargetMac else { return }
+              !DualModeRemoteCoordinator.shared.isCurrentTargetMac,
+              !DualModeRemoteCoordinator.shared.isCurrentTargetDesktopHost else { return }
         
         if DualModeRemoteCoordinator.shared.isCurrentTargetNativeAndroidTV,
            !DualModeRemoteCoordinator.shared.currentTargetHost.isEmpty {

@@ -17,6 +17,7 @@ public final class HSBNativePINAlertPresenter: NSObject, UITextFieldDelegate {
     private weak var currentAlertController: UIAlertController?
     private var pendingCompletion: ((String) -> Void)?
     private var isHexPINMode: Bool = false
+    private var maxPINLength: Int = 4
     @objc public private(set) var isPresenting: Bool = false
     
     private override init() {
@@ -59,8 +60,22 @@ public final class HSBNativePINAlertPresenter: NSObject, UITextFieldDelegate {
         isAndroidTV: Bool,
         completion: @escaping (String) -> Void
     ) {
-        if DualModeRemoteCoordinator.shared.isCurrentTargetMac {
-            NSLog("[NativePIN] Target is Mac, skip PIN alert for %@", deviceName ?? "")
+        presentPINAlert(
+            deviceName: deviceName,
+            isAndroidTV: isAndroidTV,
+            isDesktopHost: false,
+            completion: completion
+        )
+    }
+    
+    @objc public func presentPINAlert(
+        deviceName: String?,
+        isAndroidTV: Bool,
+        isDesktopHost: Bool,
+        completion: @escaping (String) -> Void
+    ) {
+        if DualModeRemoteCoordinator.shared.isCurrentTargetMac && !DualModeRemoteCoordinator.shared.isCurrentTargetDesktopHost {
+            NSLog("[NativePIN] Target is Mac AirPlay only, skip PIN alert for %@", deviceName ?? "")
             completion("")
             return
         }
@@ -73,14 +88,14 @@ public final class HSBNativePINAlertPresenter: NSObject, UITextFieldDelegate {
                     obs = nil
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    self?.presentPINAlert(deviceName: deviceName, isAndroidTV: isAndroidTV, completion: completion)
+                    self?.presentPINAlert(deviceName: deviceName, isAndroidTV: isAndroidTV, isDesktopHost: isDesktopHost, completion: completion)
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
                 if let observer = obs {
                     NotificationCenter.default.removeObserver(observer)
                     obs = nil
-                    self?.presentPINAlert(deviceName: deviceName, isAndroidTV: isAndroidTV, completion: completion)
+                    self?.presentPINAlert(deviceName: deviceName, isAndroidTV: isAndroidTV, isDesktopHost: isDesktopHost, completion: completion)
                 }
             }
             return
@@ -98,26 +113,39 @@ public final class HSBNativePINAlertPresenter: NSObject, UITextFieldDelegate {
         
         self.pendingCompletion = completion
         self.isHexPINMode = isAndroidTV
+        self.maxPINLength = (isAndroidTV || isDesktopHost) ? 6 : 4
         self.isPresenting = true
         
-        let defaultName = isAndroidTV ? "Android TV" : "Apple TV"
+        let defaultName = isDesktopHost ? "电脑桌面" : (isAndroidTV ? "Android TV" : "Apple TV")
         let tvName = (deviceName != nil && !deviceName!.isEmpty) ? deviceName! : defaultName
-        let title = isAndroidTV ? "📺 请输入电视上的配对码" : " 请输入电视上的 PIN 码"
-        let message = isAndroidTV
-            ? "Android TV “\(tvName)” 已发起系统原生配对。\n请查看电视屏幕上显示的 6 位字母/数字配对码（如 A1B2C3）并输入："
-            : "Apple TV “\(tvName)” 已发起安全配对。\n请查看电视大屏上显示的 4 位数字配对码并输入："
+        let title: String
+        let message: String
+        let placeholder: String
+        if isDesktopHost {
+            title = "🖥️ 请输入电脑端 6 位配对码"
+            message = "电脑 “\(tvName)” 已开启桌面宿主验证。\n请在电脑端【糖葫芦遥控器】窗口查看 6 位数字配对码并输入："
+            placeholder = "6 位数字配对码"
+        } else if isAndroidTV {
+            title = "📺 请输入电视上的配对码"
+            message = "Android TV “\(tvName)” 已发起系统原生配对。\n请查看电视屏幕上显示的 6 位字母/数字配对码（如 A1B2C3）并输入："
+            placeholder = "6 位字母/数字配对码"
+        } else {
+            title = " 请输入电视上的 PIN 码"
+            message = "Apple TV “\(tvName)” 已发起安全配对。\n请查看电视大屏上显示的 4 位数字配对码并输入："
+            placeholder = "4 位数字 PIN 码"
+        }
         
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         self.currentAlertController = alert
         
         alert.addTextField { [weak self] textField in
             guard let self = self else { return }
-            textField.placeholder = isAndroidTV ? "6 位字母/数字配对码" : "4 位数字 PIN 码"
+            textField.placeholder = placeholder
             textField.keyboardType = isAndroidTV ? .asciiCapable : .numberPad
             textField.autocapitalizationType = isAndroidTV ? .allCharacters : .none
             textField.autocorrectionType = .no
             textField.textAlignment = .center
-            textField.font = UIFont.systemFont(ofSize: isAndroidTV ? 24 : 28, weight: .bold)
+            textField.font = UIFont.systemFont(ofSize: (isAndroidTV || isDesktopHost) ? 24 : 28, weight: .bold)
             textField.textColor = UIColor.label
             textField.delegate = self
             textField.returnKeyType = .done
@@ -222,7 +250,7 @@ public final class HSBNativePINAlertPresenter: NSObject, UITextFieldDelegate {
         if !allowed.isSuperset(of: characterSet) {
             return false
         }
-        let maxLength = isHexPINMode ? 6 : 4
+        let maxLength = maxPINLength
         let currentText = textField.text ?? ""
         guard let stringRange = Range(range, in: currentText) else { return false }
         let updatedText = currentText.replacingCharacters(in: stringRange, with: string)
