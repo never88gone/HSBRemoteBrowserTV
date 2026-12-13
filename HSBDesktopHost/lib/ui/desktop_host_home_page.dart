@@ -16,7 +16,20 @@ class DesktopHostHomePage extends StatefulWidget {
   State<DesktopHostHomePage> createState() => _DesktopHostHomePageState();
 }
 
+enum _HostSection {
+  overview('总览配对', Icons.qr_code_2_rounded),
+  aiModel('AI 大模型', Icons.auto_awesome_rounded),
+  security('安全权限', Icons.verified_user_rounded),
+  devicesAndLogs('设备日志', Icons.devices_other_rounded);
+
+  final String label;
+  final IconData icon;
+  const _HostSection(this.label, this.icon);
+}
+
 class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
+  _HostSection _activeSection = _HostSection.overview;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -34,25 +47,31 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 820;
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                        child: isWide
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: _buildLeftColumn(ctrl)),
-                                  const SizedBox(width: 18),
-                                  Expanded(child: _buildRightColumn(ctrl)),
-                                ],
-                              )
-                            : Column(
-                                children: [
-                                  _buildLeftColumn(ctrl),
-                                  const SizedBox(height: 16),
-                                  _buildRightColumn(ctrl),
-                                ],
+                      final showSidebar = constraints.maxWidth >= 740;
+                      if (showSidebar) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildSidebarNav(ctrl),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
+                                child: _buildSectionBody(ctrl, constraints.maxWidth - 172),
                               ),
+                            ),
+                          ],
+                        );
+                      }
+                      return Column(
+                        children: [
+                          _buildCompactTabStrip(ctrl),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                              child: _buildSectionBody(ctrl, constraints.maxWidth),
+                            ),
+                          ),
+                        ],
                       );
                     },
                   ),
@@ -62,6 +81,261 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSidebarNav(HostController ctrl) {
+    final perm = ctrl.systemPermissions;
+    final hasPermAlert = Platform.isMacOS && (!perm.accessibility || !perm.screenRecording);
+    final onlineCount = ctrl.connectedClients.length;
+
+    return Container(
+      width: 172,
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+      decoration: const BoxDecoration(
+        color: DuoTheme.canvasBg,
+        border: Border(right: BorderSide(color: DuoTheme.stroke)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final sec in _HostSection.values) ...[
+            _NavRailItem(
+              section: sec,
+              selected: _activeSection == sec,
+              badgeText: sec == _HostSection.devicesAndLogs && onlineCount > 0 ? '$onlineCount' : null,
+              hasAlertDot: (sec == _HostSection.security && hasPermAlert) ||
+                  (sec == _HostSection.aiModel && ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured),
+              alertDotColor: sec == _HostSection.security ? DuoTheme.warmOrange : DuoTheme.readyGreen,
+              onTap: () => setState(() => _activeSection = sec),
+            ),
+            const SizedBox(height: 6),
+          ],
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: DuoTheme.cardFill,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: DuoTheme.stroke),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured ? 'AI 同步已就绪' : 'AI 同步未配置',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured
+                        ? DuoTheme.readyGreen
+                        : DuoTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '已配对 ${ctrl.trustedDevices.length} 台手机',
+                  style: const TextStyle(fontSize: 10.5, color: DuoTheme.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactTabStrip(HostController ctrl) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: const BoxDecoration(
+        color: DuoTheme.canvasBg,
+        border: Border(bottom: BorderSide(color: DuoTheme.stroke)),
+      ),
+      child: Row(
+        children: _HostSection.values.map((sec) {
+          final selected = _activeSection == sec;
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _activeSection = sec),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: selected ? DuoTheme.hawthornRed : DuoTheme.cardElevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: selected ? DuoTheme.accentRed : DuoTheme.stroke),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(sec.icon, size: 14, color: selected ? Colors.white : DuoTheme.textSecondary),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          sec.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected ? Colors.white : DuoTheme.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildSectionBody(HostController ctrl, double contentWidth) {
+    final isWide = contentWidth >= 700;
+    switch (_activeSection) {
+      case _HostSection.overview:
+        return Column(
+          children: [
+            if (isWide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _buildPairingCard(ctrl)),
+                  const SizedBox(width: 18),
+                  Expanded(child: _buildTelemetryCard(ctrl)),
+                ],
+              )
+            else ...[
+              _buildPairingCard(ctrl),
+              const SizedBox(height: 16),
+              _buildTelemetryCard(ctrl),
+            ],
+            const SizedBox(height: 16),
+            _buildOverviewQuickLinksRow(ctrl),
+          ],
+        );
+
+      case _HostSection.aiModel:
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 740),
+            child: Column(
+              children: [
+                _LlmSyncConfigCard(controller: ctrl),
+                const SizedBox(height: 14),
+                _buildAiSyncTipCard(ctrl),
+              ],
+            ),
+          ),
+        );
+
+      case _HostSection.security:
+        if (isWide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildPermissionHealthCard(ctrl)),
+              const SizedBox(width: 18),
+              Expanded(child: _buildSecuritySwitchCard(ctrl)),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            _buildPermissionHealthCard(ctrl),
+            const SizedBox(height: 16),
+            _buildSecuritySwitchCard(ctrl),
+          ],
+        );
+
+      case _HostSection.devicesAndLogs:
+        if (isWide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildTrustedDevicesCard(ctrl)),
+              const SizedBox(width: 18),
+              Expanded(child: _buildAuditLogCard(ctrl)),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            _buildTrustedDevicesCard(ctrl),
+            const SizedBox(height: 16),
+            _buildAuditLogCard(ctrl),
+          ],
+        );
+    }
+  }
+
+  Widget _buildOverviewQuickLinksRow(HostController ctrl) {
+    final perm = ctrl.systemPermissions;
+    final permOk = !Platform.isMacOS || (perm.accessibility && perm.screenRecording);
+    final llmReady = ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured;
+
+    return Row(
+      children: [
+        Expanded(
+          child: _QuickJumpTile(
+            icon: Icons.auto_awesome_rounded,
+            tint: llmReady ? DuoTheme.readyGreen : DuoTheme.brandBlue,
+            title: 'AI 大模型同步',
+            subtitle: llmReady ? '${ctrl.llmConfig.model} · 已开启' : '前往配置 API Key',
+            onTap: () => setState(() => _activeSection = _HostSection.aiModel),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _QuickJumpTile(
+            icon: Icons.verified_user_rounded,
+            tint: permOk ? DuoTheme.readyGreen : DuoTheme.warmOrange,
+            title: '权限与安全策略',
+            subtitle: permOk ? '系统权限均已就绪' : '待授予辅助/录屏权限',
+            onTap: () => setState(() => _activeSection = _HostSection.security),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _QuickJumpTile(
+            icon: Icons.devices_other_rounded,
+            tint: DuoTheme.textPrimary,
+            title: '设备与审计日志',
+            subtitle: '${ctrl.connectedClients.length} 在线 / ${ctrl.trustedDevices.length} 已配对',
+            onTap: () => setState(() => _activeSection = _HostSection.devicesAndLogs),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAiSyncTipCard(HostController ctrl) {
+    return DuoCard(
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: DuoTheme.brandBlue.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.tips_and_updates_rounded, color: DuoTheme.brandBlue, size: 18),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              '保存后配置会经由 TLS 加密通道自动同步给已配对 iPhone；若使用本机 Ollama (localhost)，下发时将自动转换为当前局域网 IP。',
+              style: TextStyle(fontSize: 12, color: DuoTheme.textSecondary, height: 1.45),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -217,31 +491,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
     );
   }
 
-  Widget _buildLeftColumn(HostController ctrl) {
-    return Column(
-      children: [
-        _buildPairingCard(ctrl),
-        const SizedBox(height: 16),
-        _buildPermissionHealthCard(ctrl),
-        const SizedBox(height: 16),
-        _buildSecuritySwitchCard(ctrl),
-      ],
-    );
-  }
-
-  Widget _buildRightColumn(HostController ctrl) {
-    return Column(
-      children: [
-        _buildTelemetryCard(ctrl),
-        const SizedBox(height: 16),
-        _LlmSyncConfigCard(controller: ctrl),
-        const SizedBox(height: 16),
-        _buildTrustedDevicesCard(ctrl),
-        const SizedBox(height: 16),
-        _buildAuditLogCard(ctrl),
-      ],
-    );
-  }
+  // 旧版单页堆叠列已拆分为左侧导航 + 4 个独立子页面 (_buildSectionBody)
 
   Widget _buildPairingCard(HostController ctrl) {
     return DuoCard(
@@ -599,7 +849,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 165,
+            height: 280,
             child: logs.isEmpty
                 ? const Center(child: Text('暂无日志记录', style: TextStyle(fontSize: 12, color: DuoTheme.textMuted)))
                 : ListView.builder(
@@ -1164,6 +1414,151 @@ class _LlmSyncConfigCardState extends State<_LlmSyncConfigCard> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _NavRailItem extends StatelessWidget {
+  final _HostSection section;
+  final bool selected;
+  final String? badgeText;
+  final bool hasAlertDot;
+  final Color alertDotColor;
+  final VoidCallback onTap;
+
+  const _NavRailItem({
+    required this.section,
+    required this.selected,
+    this.badgeText,
+    this.hasAlertDot = false,
+    this.alertDotColor = DuoTheme.warmOrange,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? DuoTheme.hawthornRed : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: selected ? DuoTheme.accentRed : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                section.icon,
+                size: 17,
+                color: selected ? Colors.white : DuoTheme.textSecondary,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  section.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? Colors.white : DuoTheme.textSecondary,
+                  ),
+                ),
+              ),
+              if (badgeText != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: selected ? Colors.white.withValues(alpha: 0.22) : DuoTheme.cardElevated,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeText!,
+                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                )
+              else if (hasAlertDot)
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(color: alertDotColor, shape: BoxShape.circle),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickJumpTile extends StatelessWidget {
+  final IconData icon;
+  final Color tint;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _QuickJumpTile({
+    required this.icon,
+    required this.tint,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: DuoCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: tint, size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: DuoTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: DuoTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: DuoTheme.textMuted, size: 18),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

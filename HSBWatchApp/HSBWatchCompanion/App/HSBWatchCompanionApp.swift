@@ -112,6 +112,8 @@ public struct HSBWatchCompanionApp: App {
                 .onAppear {
                     DualModeRemoteCoordinator.shared.startAutoDiscoveryAndConnect()
                 }
+        case .watchAndHardware:
+            ModernWatchAndHardwareView(viewModel: homeViewModel, router: router)
         case .settings:
             ModernSettingsView { nextRoute in
                 router.push(nextRoute)

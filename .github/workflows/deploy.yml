@@ -2,9 +2,6 @@ name: Auto Deploy & Release
 
 on:
   push:
-    branches:
-      - main
-      - master
     tags:
       - 'v*'
   workflow_dispatch:
@@ -19,6 +16,11 @@ on:
         required: false
         type: boolean
         default: false
+      allow_legacy_sdk:
+        description: '当 Runner Xcode 主版本低于 27 时是否仍允许上传 TestFlight (可能触发 ITMS-90725)'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build-and-deploy:
@@ -30,10 +32,25 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up Xcode version
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: 'latest-stable'
+      - name: Set up Xcode version (Prefer Xcode 27+ for iOS 27 SDK compliance)
+        run: |
+          BEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          XCODE_27=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          SELECTED_XCODE="${XCODE_27:-$BEST_XCODE}"
+          if [ -n "$SELECTED_XCODE" ]; then
+            echo "🔧 选择 Xcode: $SELECTED_XCODE"
+            sudo xcode-select -s "$SELECTED_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          XCODE_VER=$(xcodebuild -version | awk '/^Xcode /{print $2}')
+          XCODE_MAJOR="${XCODE_VER%%.*}"
+          echo "XCODE_MAJOR=$XCODE_MAJOR" >> $GITHUB_ENV
+          if [ "${XCODE_MAJOR:-0}" -lt 27 ] && [ "${{ github.event.inputs.allow_legacy_sdk || 'false' }}" != "true" ]; then
+            echo "⚠️ 当前云端 Runner 最高仅为 Xcode $XCODE_VER (< 27)，为避免触发 ITMS-90725 将跳过上传至 TestFlight（仅验证导出 IPA，或请用本地 Xcode 27+ 执行 script/archive_app_store.sh 上传）。"
+            echo "FORCE_SKIP_TF_LEGACY_SDK=true" >> $GITHUB_ENV
+          else
+            echo "FORCE_SKIP_TF_LEGACY_SDK=false" >> $GITHUB_ENV
+          fi
 
       - name: Trust Xcode Macros and Plugins
         run: |
@@ -60,7 +77,11 @@ jobs:
           echo "BUILD_NUMBER=$AUTO_BUILD" >> $GITHUB_ENV
           echo "THLBROWSER_BUILD_NUMBER=$AUTO_BUILD" >> $GITHUB_ENV
           echo "MARKETING_VERSION=$MARKETING_VER" >> $GITHUB_ENV
-          echo "SKIP_TESTFLIGHT=${{ github.event.inputs.skip_testflight || 'false' }}" >> $GITHUB_ENV
+          if [ "${FORCE_SKIP_TF_LEGACY_SDK:-false}" = "true" ]; then
+            echo "SKIP_TESTFLIGHT=true" >> $GITHUB_ENV
+          else
+            echo "SKIP_TESTFLIGHT=${{ github.event.inputs.skip_testflight || 'false' }}" >> $GITHUB_ENV
+          fi
           
           echo "=========================================="
           echo "📱 目标营销版本 (Marketing Version): $MARKETING_VER"

@@ -15,6 +15,7 @@ import Combine
 
 public enum HSBAppRoute: Hashable {
     case remote
+    case watchAndHardware
     case settings
     case aiModelCenter
     case llmTest
@@ -121,6 +122,9 @@ public final class HSBAppRouter: ObservableObject {
         case "avatar", "avatar_chat", "ai_chat":
             popToRoot()
             push(.aiAvatarChat)
+        case "watch", "hardware":
+            popToRoot()
+            push(.watchAndHardware)
         case "about":
             popToRoot()
             push(.about)

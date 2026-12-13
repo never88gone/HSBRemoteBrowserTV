@@ -4,8 +4,9 @@
 //
 //  AI 人物头像实时语音/文字对话界面：
 //  - 支持自动接收并应用 macOS/Windows 桌面宿主同步过来的大模型 API Key、模型与人设；
-//  - 绘制拟人化“小葫芦”数字人物头像（自然呼吸、定期眨眼、倾听声波光环、思考旋转星轨、说话嘴型随 TTS 实时开合）；
-//  - 支持单句语音/连续电话式实时语音对话、打字输入、流式增量输出与消息重播。
+//  - 支持 AI 对话真实控电脑/大屏（展示动作执行回执卡片，高危电源严格拦截）；
+//  - 拟人化数字人物头像支持多套主题皮肤、自然呼吸、眨眼、声波光环、思考星轨与实时口型；
+//  - 支持聊天历史持久化与个性化音色/语速/人设设置弹窗。
 //
 
 import SwiftUI
@@ -13,12 +14,14 @@ import UIKit
 
 public struct ModernAIAvatarChatView: View {
     @StateObject private var chatService = DesktopAIAvatarChatService()
+    @ObservedObject private var prefs = AvatarChatPreferences.shared
     @ObservedObject private var desktopClient = DualModeRemoteCoordinator.shared.desktopClient
 
     public var embeddedInDesktop: Bool = false
     public var onOpenModelCenter: (() -> Void)? = nil
 
     @FocusState private var isInputFocused: Bool
+    @State private var showSettingsSheet: Bool = false
     private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
 
     public init(embeddedInDesktop: Bool = false, onOpenModelCenter: (() -> Void)? = nil) {
@@ -70,6 +73,13 @@ public struct ModernAIAvatarChatView: View {
         .onDisappear {
             chatService.stopAllAudioAndInference()
         }
+        .sheet(isPresented: $showSettingsSheet) {
+            AvatarChatSettingsSheet(
+                chatService: chatService,
+                prefs: prefs,
+                onOpenModelCenter: onOpenModelCenter
+            )
+        }
     }
 
     // MARK: - 顶部来源与开关栏
@@ -81,10 +91,20 @@ public struct ModernAIAvatarChatView: View {
                     .fill(chatService.isUsingSyncedDesktopApi ? DuoPalette.readyGreen : DuoPalette.warmOrange)
                     .frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(chatService.avatarDisplayName)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundColor(DuoPalette.textPrimary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(chatService.avatarDisplayName)
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundColor(DuoPalette.textPrimary)
+                            .lineLimit(1)
+                        if desktopClient.isConnected && prefs.allowVoiceControlDesktop {
+                            Text("可触控")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundColor(DuoPalette.readyGreen)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(DuoPalette.readyGreen.opacity(0.16)))
+                        }
+                    }
                     Text(sourceSubtitleText)
                         .font(.system(size: 10))
                         .foregroundColor(DuoPalette.textSecondary)
@@ -111,6 +131,7 @@ public struct ModernAIAvatarChatView: View {
                     .overlay(Circle().stroke(DuoPalette.stroke, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("avatar_chat_mute_toggle")
             .accessibilityLabel("切换语音朗读")
 
             // 连续通话模式开关
@@ -131,27 +152,28 @@ public struct ModernAIAvatarChatView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(
-                    Capsule().fill(chatService.continuousVoiceMode ? DuoPalette.hawthornRed : DuoPalette.cardElevated)
+                    Capsule().fill(chatService.continuousVoiceMode ? prefs.avatarTheme.primaryColor : DuoPalette.cardElevated)
                 )
-                .overlay(Capsule().stroke(chatService.continuousVoiceMode ? DuoPalette.accentRed : DuoPalette.stroke, lineWidth: 1))
+                .overlay(Capsule().stroke(chatService.continuousVoiceMode ? prefs.avatarTheme.primaryColor : DuoPalette.stroke, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("avatar_chat_continuous_toggle")
 
-            if let onOpenModelCenter = onOpenModelCenter {
-                Button {
-                    lightHaptic.impactOccurred()
-                    onOpenModelCenter()
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(DuoPalette.textSecondary)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(DuoPalette.cardElevated))
-                        .overlay(Circle().stroke(DuoPalette.stroke, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("AI 模型配置")
+            // 人物对话设置面板按钮（音色、控电脑权限、皮肤主题、人设、AI 模型中心跳转）
+            Button {
+                lightHaptic.impactOccurred()
+                showSettingsSheet = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(DuoPalette.textSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(DuoPalette.cardElevated))
+                    .overlay(Circle().stroke(DuoPalette.stroke, lineWidth: 1))
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("avatar_chat_settings_button")
+            .accessibilityLabel("人物与音色设置")
 
             Button {
                 lightHaptic.impactOccurred()
@@ -165,6 +187,7 @@ public struct ModernAIAvatarChatView: View {
                     .overlay(Circle().stroke(DuoPalette.stroke, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("avatar_chat_clear_button")
             .accessibilityLabel("清空对话")
         }
     }
@@ -199,7 +222,8 @@ public struct ModernAIAvatarChatView: View {
             TanghuluInteractiveAvatarView(
                 phase: chatService.phase,
                 mouthOpenness: chatService.mouthOpenness,
-                micLevel: chatService.micLevel
+                micLevel: chatService.micLevel,
+                theme: prefs.avatarTheme
             )
             .padding(.bottom, 34)
             .onTapGesture {
@@ -207,7 +231,7 @@ public struct ModernAIAvatarChatView: View {
                 if chatService.phase == .speaking {
                     chatService.stopAllAudioAndInference()
                 } else if chatService.phase == .idle {
-                    chatService.replayMessage("你好！我是\(chatService.avatarDisplayName)，请直接说话或者打字和我交流吧。")
+                    chatService.replayMessage("你好！我是\(chatService.avatarDisplayName)，请直接说话或者打字让我聊天、控制电脑吧。")
                 }
             }
 
@@ -234,7 +258,7 @@ public struct ModernAIAvatarChatView: View {
         switch chatService.phase {
         case .listening: return DuoPalette.readyGreen.opacity(0.65)
         case .thinking: return DuoPalette.brandBlue.opacity(0.65)
-        case .speaking: return DuoPalette.accentRed.opacity(0.65)
+        case .speaking: return prefs.avatarTheme.primaryColor.opacity(0.65)
         case .idle: return DuoPalette.stroke
         }
     }
@@ -243,7 +267,7 @@ public struct ModernAIAvatarChatView: View {
         switch chatService.phase {
         case .listening: return DuoPalette.readyGreen
         case .thinking: return DuoPalette.brandBlue
-        case .speaking: return DuoPalette.hawthornRed
+        case .speaking: return prefs.avatarTheme.primaryColor
         case .idle: return DuoPalette.silverInactive
         }
     }
@@ -251,7 +275,9 @@ public struct ModernAIAvatarChatView: View {
     private var phaseCaptionText: String {
         switch chatService.phase {
         case .idle:
-            return "轻触头像问好 · 点击麦克风即可语音对话"
+            return desktopClient.isConnected && prefs.allowVoiceControlDesktop
+                ? "试试说：调低电脑音量、打开浏览器或汇报运行状态"
+                : "轻触头像问好 · 点击麦克风即可语音对话"
         case .listening:
             return chatService.partialTranscript.isEmpty ? "正在聆听，请说话..." : chatService.partialTranscript
         case .thinking:
@@ -299,7 +325,15 @@ public struct ModernAIAvatarChatView: View {
         HStack(alignment: .top, spacing: 8) {
             if msg.isUser { Spacer(minLength: 42) }
 
-            VStack(alignment: msg.isUser ? .trailing : .leading, spacing: 4) {
+            VStack(alignment: msg.isUser ? .trailing : .leading, spacing: 6) {
+                if !msg.isUser && !msg.executedActions.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(msg.executedActions) { act in
+                            actionReceiptRow(act)
+                        }
+                    }
+                }
+
                 Text(msg.text.isEmpty ? "..." : msg.text)
                     .font(.system(size: 13.5))
                     .foregroundColor(.white)
@@ -309,7 +343,7 @@ public struct ModernAIAvatarChatView: View {
                     .padding(.vertical, 9)
                     .background(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(msg.isUser ? DuoPalette.hawthornRed : DuoPalette.cardElevated)
+                            .fill(msg.isUser ? prefs.avatarTheme.primaryColor : DuoPalette.cardElevated)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -336,12 +370,59 @@ public struct ModernAIAvatarChatView: View {
         }
     }
 
+    private func actionReceiptRow(_ action: AvatarExecutedAction) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: action.icon)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(action.succeeded ? DuoPalette.readyGreen : DuoPalette.warmOrange)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle().fill((action.succeeded ? DuoPalette.readyGreen : DuoPalette.warmOrange).opacity(0.16))
+                )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(action.title)
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .foregroundColor(DuoPalette.textPrimary)
+                    .lineLimit(1)
+                if !action.detail.isEmpty {
+                    Text(action.detail)
+                        .font(.system(size: 10))
+                        .foregroundColor(DuoPalette.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Image(systemName: action.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 11.5))
+                .foregroundColor(action.succeeded ? DuoPalette.readyGreen : DuoPalette.warmOrange)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(DuoPalette.cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke((action.succeeded ? DuoPalette.readyGreen : DuoPalette.warmOrange).opacity(0.35), lineWidth: 1)
+        )
+    }
+
     // MARK: - 快捷话题与输入区
 
     private var quickPromptsRow: some View {
-        let prompts = desktopClient.isConnected
-            ? ["汇报下我的电脑运行状态", "帮我起草一封简洁的工作回复", "给我推荐三个高效办公技巧"]
-            : ["你好，介绍一下你自己", "今天适合做什么效率规划？", "用轻松幽默的口吻给我讲个冷知识"]
+        let prompts: [String] = {
+            if desktopClient.isConnected && prefs.allowVoiceControlDesktop {
+                return ["汇报下我的电脑运行状态", "把电脑音量调到 30%", "打开 Safari 浏览器", "暂停或继续播放"]
+            } else if desktopClient.isConnected {
+                return ["汇报下我的电脑运行状态", "帮我起草一封简洁的工作回复", "给我推荐三个高效办公技巧"]
+            } else {
+                return ["你好，介绍一下你自己", "今天适合做什么效率规划？", "用轻松幽默的口吻给我讲个冷知识"]
+            }
+        }()
 
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -366,7 +447,6 @@ public struct ModernAIAvatarChatView: View {
 
     private var composerBar: some View {
         HStack(spacing: 8) {
-            // 实时语音对话麦克风键
             Button {
                 lightHaptic.impactOccurred()
                 isInputFocused = false
@@ -378,7 +458,7 @@ public struct ModernAIAvatarChatView: View {
                         .frame(width: 42, height: 42)
                     Image(systemName: chatService.phase == .listening ? "waveform" : "mic.fill")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(chatService.phase == .listening ? .black : DuoPalette.hawthornRed)
+                        .foregroundColor(chatService.phase == .listening ? .black : prefs.avatarTheme.primaryColor)
                 }
                 .overlay(Circle().stroke(chatService.phase == .listening ? DuoPalette.readyGreen : DuoPalette.strokeBright, lineWidth: 1))
             }
@@ -425,7 +505,7 @@ public struct ModernAIAvatarChatView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(.white)
                         .frame(width: 42, height: 42)
-                        .background(Circle().fill(DuoPalette.hawthornRed))
+                        .background(Circle().fill(prefs.avatarTheme.primaryColor))
                 }
                 .buttonStyle(.plain)
                 .disabled(chatService.inputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -436,17 +516,304 @@ public struct ModernAIAvatarChatView: View {
     }
 }
 
-// MARK: - 动态拟人数字人物头像画布 (呼吸、眨眼、声波光环与实时口型)
+// MARK: - 人物与音色偏好设置弹窗
+
+private struct AvatarChatSettingsSheet: View {
+    @ObservedObject var chatService: DesktopAIAvatarChatService
+    @ObservedObject var prefs: AvatarChatPreferences
+    var onOpenModelCenter: (() -> Void)? = nil
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var voices: [AvatarVoiceOption] = []
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 14) {
+                    modelSourceCard
+                    controlCapabilityCard
+                    personaCustomizationCard
+                    voiceSettingsCard
+                    dangerActionsCard
+                }
+                .padding(16)
+            }
+            .background(DuoPalette.canvasBg.ignoresSafeArea())
+            .navigationTitle("人物对话与语音设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") { dismiss() }
+                        .foregroundColor(DuoPalette.hawthornRed)
+                        .font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .onAppear {
+                voices = prefs.availableVoices()
+            }
+        }
+    }
+
+    private var modelSourceCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("大模型服务来源", systemImage: "brain.head.profile")
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundColor(DuoPalette.textPrimary)
+                Spacer()
+                Text(chatService.isUsingSyncedDesktopApi ? "已启用云端/同步" : "本地端侧引擎")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(chatService.isUsingSyncedDesktopApi ? DuoPalette.readyGreen : DuoPalette.warmOrange)
+            }
+
+            Text(chatService.syncedSourceHost.isEmpty
+                 ? "当前模型：\(chatService.activeModelLabel)"
+                 : "模型 \(chatService.activeModelLabel) · 来自桌面宿主 \(chatService.syncedSourceHost)")
+                .font(.system(size: 12))
+                .foregroundColor(DuoPalette.textSecondary)
+
+            if let onOpenModelCenter = onOpenModelCenter {
+                Button {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        onOpenModelCenter()
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "cpu")
+                        Text("打开 AI 模型中心（管理自定义 API 与离线模型）")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(DuoPalette.cardElevated))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .duoCard(cornerRadius: 18)
+    }
+
+    private var controlCapabilityCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $prefs.allowVoiceControlDesktop) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("允许 AI 语音控电脑")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundColor(DuoPalette.textPrimary)
+                    Text("听懂并真实执行音量、亮度、播放/暂停、打开软件、剪贴板与锁屏/熄屏（关机/重启禁止静默触发）")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(DuoPalette.textSecondary)
+                }
+            }
+            .tint(DuoPalette.readyGreen)
+        }
+        .padding(14)
+        .duoCard(cornerRadius: 18)
+    }
+
+    private var personaCustomizationCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("人物外观皮肤与人设", systemImage: "sparkles")
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                .foregroundColor(DuoPalette.textPrimary)
+
+            HStack(spacing: 8) {
+                ForEach(AvatarPersonaTheme.allCases) { theme in
+                    Button {
+                        prefs.avatarTheme = theme
+                    } label: {
+                        VStack(spacing: 5) {
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [theme.primaryColor, theme.secondaryColor],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 28, height: 28)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.white, lineWidth: prefs.avatarTheme == theme ? 2.5 : 0)
+                                )
+                            Text(theme.displayName)
+                                .font(.system(size: 10.5, weight: prefs.avatarTheme == theme ? .bold : .regular))
+                                .foregroundColor(prefs.avatarTheme == theme ? DuoPalette.textPrimary : DuoPalette.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(prefs.avatarTheme == theme ? theme.primaryColor.opacity(0.14) : DuoPalette.cardElevated)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("自定义数字人昵称（留空则沿用桌面同步昵称）")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(DuoPalette.textSecondary)
+                TextField("例如：小葫芦 / Jarvis", text: $prefs.customNickname)
+                    .font(.system(size: 13))
+                    .foregroundColor(.white)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(DuoPalette.cardElevated))
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("补充人设要求（选填）")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(DuoPalette.textSecondary)
+                TextField("例如：称呼我为老板、回复尽量简洁控制在两句话以内", text: $prefs.extraPersonaPrompt)
+                    .font(.system(size: 13))
+                    .foregroundColor(.white)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(DuoPalette.cardElevated))
+            }
+        }
+        .padding(14)
+        .duoCard(cornerRadius: 18)
+    }
+
+    private var voiceSettingsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("语音合成与音色选择", systemImage: "waveform")
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundColor(DuoPalette.textPrimary)
+                Spacer()
+                Button {
+                    chatService.previewSelectedVoice()
+                } label: {
+                    Label("试听", systemImage: "play.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(DuoPalette.brandBlue))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Toggle("自动语音播报回复", isOn: $prefs.autoSpeakReply)
+                .font(.system(size: 13))
+                .foregroundColor(DuoPalette.textPrimary)
+                .tint(DuoPalette.readyGreen)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("语速")
+                        .font(.system(size: 12))
+                        .foregroundColor(DuoPalette.textSecondary)
+                    Spacer()
+                    Text(String(format: "%.2fx", prefs.speechRate / 0.50))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(DuoPalette.textPrimary)
+                }
+                Slider(value: $prefs.speechRate, in: 0.38...0.64, step: 0.02)
+                    .tint(DuoPalette.brandBlue)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("音调")
+                        .font(.system(size: 12))
+                        .foregroundColor(DuoPalette.textSecondary)
+                    Spacer()
+                    Text(String(format: "%.2f", prefs.speechPitch))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(DuoPalette.textPrimary)
+                }
+                Slider(value: $prefs.speechPitch, in: 0.85...1.25, step: 0.02)
+                    .tint(DuoPalette.hawthornRed)
+            }
+
+            Divider().background(DuoPalette.stroke)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("可选中文音色（基于本机系统语音包）")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(DuoPalette.textSecondary)
+
+                ForEach(voices) { v in
+                    Button {
+                        prefs.selectedVoiceIdentifier = v.id
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(v.title)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundColor(DuoPalette.textPrimary)
+                                Text(v.subtitle)
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(DuoPalette.textMuted)
+                            }
+                            Spacer()
+                            if prefs.selectedVoiceIdentifier == v.id {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(DuoPalette.readyGreen)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(prefs.selectedVoiceIdentifier == v.id ? DuoPalette.readyGreen.opacity(0.12) : DuoPalette.cardElevated)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .duoCard(cornerRadius: 18)
+    }
+
+    private var dangerActionsCard: some View {
+        Button {
+            chatService.clearConversation()
+            dismiss()
+        } label: {
+            HStack {
+                Image(systemName: "trash.fill")
+                Text("清空全部聊天与控制历史")
+            }
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundColor(DuoPalette.accentRed)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(DuoPalette.accentRed.opacity(0.12)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(DuoPalette.accentRed.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 动态拟人数字人物头像画布 (呼吸、眨眼、声波光环、主题皮肤与实时口型)
 
 public struct TanghuluInteractiveAvatarView: View {
     public var phase: AvatarChatPhase
     public var mouthOpenness: CGFloat
     public var micLevel: CGFloat
+    public var theme: AvatarPersonaTheme = .tanghuluRed
 
-    public init(phase: AvatarChatPhase, mouthOpenness: CGFloat, micLevel: CGFloat) {
+    public init(
+        phase: AvatarChatPhase,
+        mouthOpenness: CGFloat,
+        micLevel: CGFloat,
+        theme: AvatarPersonaTheme = .tanghuluRed
+    ) {
         self.phase = phase
         self.mouthOpenness = mouthOpenness
         self.micLevel = micLevel
+        self.theme = theme
     }
 
     public var body: some View {
@@ -454,24 +821,19 @@ public struct TanghuluInteractiveAvatarView: View {
             let t = timeline.date.timeIntervalSinceReferenceDate
             let breathY = sin(t * 2.1) * 3.2
             let headTilt = phase == .thinking ? sin(t * 2.4) * 5.0 : (phase == .speaking ? sin(t * 6.0) * 1.8 : 0.0)
-            // 每 ~3.8 秒自然眨眼一次
             let blinkCycle = t.truncatingRemainder(dividingBy: 3.8)
             let isBlinking = blinkCycle > 3.62
             let eyeScaleY: CGFloat = isBlinking ? 0.12 : 1.0
 
             ZStack {
-                // 1. 情绪声波外环
                 haloRings(time: t)
 
-                // 2. 糖葫芦 AI 少女/伴侣主体形象
                 VStack(spacing: -6) {
-                    // 头部 + 标志性双颗朱砂红糖葫芦发饰 + 无线耳麦
                     ZStack {
-                        // 后发轮廓与头戴耳机圈
                         Circle()
                             .stroke(
                                 LinearGradient(
-                                    colors: [DuoPalette.hawthornRed, DuoPalette.brandBlue],
+                                    colors: [theme.primaryColor, theme.secondaryColor],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
@@ -480,27 +842,25 @@ public struct TanghuluInteractiveAvatarView: View {
                             .frame(width: 112, height: 112)
                             .offset(y: -4)
 
-                        // 左/右耳麦罩
                         HStack(spacing: 94) {
-                            earCupView(glow: phase == .listening || phase == .speaking, activeColor: phase == .listening ? DuoPalette.readyGreen : DuoPalette.hawthornRed)
-                            earCupView(glow: phase == .listening || phase == .speaking, activeColor: phase == .listening ? DuoPalette.readyGreen : DuoPalette.hawthornRed)
+                            earCupView(glow: phase == .listening || phase == .speaking, activeColor: phase == .listening ? DuoPalette.readyGreen : theme.primaryColor)
+                            earCupView(glow: phase == .listening || phase == .speaking, activeColor: phase == .listening ? DuoPalette.readyGreen : theme.primaryColor)
                         }
 
-                        // 头顶糖葫芦双红果发簪
+                        // 头顶标志性双果糖葫芦发簪（随主题色调动态渲染）
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(DuoPalette.hawthornRed)
+                                .fill(theme.primaryColor)
                                 .frame(width: 16, height: 16)
                                 .overlay(Circle().fill(Color.white.opacity(0.45)).frame(width: 4, height: 4).offset(x: -3, y: -3))
                             Circle()
-                                .fill(Color(red: 245/255, green: 68/255, blue: 82/255))
+                                .fill(theme.secondaryColor)
                                 .frame(width: 13, height: 13)
                                 .overlay(Circle().fill(Color.white.opacity(0.45)).frame(width: 3, height: 3).offset(x: -2, y: -2))
                         }
                         .offset(x: 24, y: -52)
                         .rotationEffect(.degrees(16))
 
-                        // 圆润面部底盘
                         Circle()
                             .fill(
                                 LinearGradient(
@@ -515,7 +875,6 @@ public struct TanghuluInteractiveAvatarView: View {
                                     .stroke(Color.white.opacity(0.28), lineWidth: 1.5)
                             )
 
-                        // 灵动刘海弧线
                         Path { p in
                             p.move(to: CGPoint(x: 12, y: 34))
                             p.addQuadCurve(to: CGPoint(x: 48, y: 20), control: CGPoint(x: 34, y: 12))
@@ -526,31 +885,27 @@ public struct TanghuluInteractiveAvatarView: View {
                         .fill(Color(red: 36/255, green: 33/255, blue: 44/255))
                         .frame(width: 96, height: 96)
 
-                        // 眼睛 + 高光 + 思考/倾听表情
                         HStack(spacing: 24) {
                             eyeView(eyeScaleY: eyeScaleY, lookOffsetX: phase == .thinking ? sin(t * 3.0) * 2.5 : 0)
                             eyeView(eyeScaleY: eyeScaleY, lookOffsetX: phase == .thinking ? sin(t * 3.0) * 2.5 : 0)
                         }
                         .offset(y: -2)
 
-                        // 微红腮红
                         HStack(spacing: 46) {
                             Ellipse().fill(DuoPalette.hawthornRed.opacity(0.22)).frame(width: 14, height: 7)
                             Ellipse().fill(DuoPalette.hawthornRed.opacity(0.22)).frame(width: 14, height: 7)
                         }
                         .offset(y: 11)
 
-                        // 动态口型（说话时随 TTS 音节真实张合）
                         mouthView(time: t)
                             .offset(y: 22)
                     }
                     .rotationEffect(.degrees(headTilt))
 
-                    // 极简衣领与胸前能量标识
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [DuoPalette.hawthornRed, Color(red: 168/255, green: 24/255, blue: 42/255)],
+                                colors: [theme.primaryColor, theme.collarBottomColor],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -586,8 +941,8 @@ public struct TanghuluInteractiveAvatarView: View {
             switch phase {
             case .listening: return DuoPalette.readyGreen
             case .thinking: return DuoPalette.brandBlue
-            case .speaking: return DuoPalette.hawthornRed
-            case .idle: return DuoPalette.hawthornRed.opacity(0.35)
+            case .speaking: return theme.primaryColor
+            case .idle: return theme.primaryColor.opacity(0.35)
             }
         }()
 
@@ -645,7 +1000,6 @@ public struct TanghuluInteractiveAvatarView: View {
                 .fill(Color(red: 196/255, green: 56/255, blue: 72/255))
                 .frame(width: 8, height: 7)
         } else {
-            // 微笑弧线
             Path { p in
                 p.move(to: CGPoint(x: 0, y: 2))
                 p.addQuadCurve(to: CGPoint(x: 18, y: 2), control: CGPoint(x: 9, y: 10))
