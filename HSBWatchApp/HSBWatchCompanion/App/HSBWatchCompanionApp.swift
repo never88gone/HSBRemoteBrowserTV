@@ -124,6 +124,10 @@ public struct HSBWatchCompanionApp: App {
             ModernLLMTestView {
                 router.push(.aiModelCenter)
             }
+        case .aiAvatarChat:
+            ModernAIAvatarChatView(embeddedInDesktop: false) {
+                router.push(.aiModelCenter)
+            }
         case .openSourceLibraries:
             ModernOpenSourceLibrariesView()
         case .contactUs:

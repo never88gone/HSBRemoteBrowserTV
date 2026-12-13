@@ -34,6 +34,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
     @Published public private(set) var permissions = DesktopHostPermissions()
     @Published public private(set) var latestClipboardText: String = ""
     @Published public private(set) var lastActionNotice: String?
+    @Published public private(set) var syncedLlmConfig: DesktopSyncedLlmConfig?
 
     // 监控器画面实时状态
     @Published public private(set) var isMonitoring: Bool = false
@@ -66,6 +67,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
 
     public override init() {
         super.init()
+        self.syncedLlmConfig = credentialStore.loadSyncedLlmConfig()
     }
 
     // MARK: - Connection Lifecycle
@@ -413,6 +415,9 @@ public final class DesktopHostClient: NSObject, ObservableObject {
 
             startHeartbeat()
             let devName = currentDeviceName ?? "Desktop"
+            if let llmDict = json["llmConfig"] as? [String: Any] {
+                applyIncomingLlmConfig(llmDict, hostName: devName, notifyNotice: false)
+            }
             delegate?.desktopClient(self, didChangeState: .ready(deviceName: devName, mode: .nativeOnly))
 
         case "auth_required":
@@ -458,6 +463,12 @@ public final class DesktopHostClient: NSObject, ObservableObject {
                 lastActionNotice = msg
             }
 
+        case "llm_config_sync":
+            if let cfgDict = json["config"] as? [String: Any] {
+                let sourceHost = (json["hostName"] as? String) ?? currentDeviceName ?? "电脑桌面"
+                applyIncomingLlmConfig(cfgDict, hostName: sourceHost, notifyNotice: true)
+            }
+
         case "revoked":
             let key = credentialStore.keyForHost(
                 hostId: activeHostId,
@@ -470,6 +481,27 @@ public final class DesktopHostClient: NSObject, ObservableObject {
 
         default:
             break
+        }
+    }
+
+    public func requestLlmConfigSync() {
+        guard isConnected else { return }
+        sendControlJSON(["type": "llm.getConfig"])
+    }
+
+    private func applyIncomingLlmConfig(_ dict: [String: Any], hostName: String, notifyNotice: Bool) {
+        guard let parsed = DesktopSyncedLlmConfig.from(dict: dict, hostName: hostName) else { return }
+        syncedLlmConfig = parsed
+        credentialStore.saveSyncedLlmConfig(parsed)
+        NotificationCenter.default.post(
+            name: Notification.Name("HSBDesktopLLMConfigSyncedNotification"),
+            object: self,
+            userInfo: ["config": parsed]
+        )
+        if notifyNotice {
+            lastActionNotice = parsed.enabled
+                ? "已同步 \(hostName) 大模型配置（\(parsed.model)）"
+                : "电脑端已暂停大模型配置同步"
         }
     }
 

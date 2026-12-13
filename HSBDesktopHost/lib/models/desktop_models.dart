@@ -158,3 +158,105 @@ class MonitorSubscription {
     this.quality = 65,
   });
 }
+
+class DesktopLlmConfig {
+  final bool enabled;
+  final String providerId;
+  final String endpoint;
+  final String apiKey;
+  final String model;
+  final String avatarName;
+  final String systemPrompt;
+  final String updatedAt;
+
+  const DesktopLlmConfig({
+    this.enabled = false,
+    this.providerId = 'deepseek',
+    this.endpoint = 'https://api.deepseek.com/v1',
+    this.apiKey = '',
+    this.model = 'deepseek-chat',
+    this.avatarName = '小葫芦',
+    this.systemPrompt = '你是糖葫芦智能助手“小葫芦”，性格开朗友好、回答简洁清晰，适合语音对话交流。',
+    this.updatedAt = '',
+  });
+
+  bool get isConfigured =>
+      endpoint.trim().isNotEmpty &&
+      model.trim().isNotEmpty &&
+      (apiKey.trim().isNotEmpty || providerId == 'ollama' || endpoint.contains('11434'));
+
+  String get maskedApiKey {
+    final k = apiKey.trim();
+    if (k.isEmpty) return '(未填写)';
+    if (k.length <= 8) return '****';
+    return '${k.substring(0, 4)}****${k.substring(k.length - 4)}';
+  }
+
+  DesktopLlmConfig copyWith({
+    bool? enabled,
+    String? providerId,
+    String? endpoint,
+    String? apiKey,
+    String? model,
+    String? avatarName,
+    String? systemPrompt,
+    String? updatedAt,
+  }) {
+    return DesktopLlmConfig(
+      enabled: enabled ?? this.enabled,
+      providerId: providerId ?? this.providerId,
+      endpoint: endpoint ?? this.endpoint,
+      apiKey: apiKey ?? this.apiKey,
+      model: model ?? this.model,
+      avatarName: avatarName ?? this.avatarName,
+      systemPrompt: systemPrompt ?? this.systemPrompt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'providerId': providerId,
+        'endpoint': endpoint,
+        'apiKey': apiKey,
+        'model': model,
+        'avatarName': avatarName,
+        'systemPrompt': systemPrompt,
+        'updatedAt': updatedAt,
+      };
+
+  /// 当向手机端下发配置时，自动将 localhost / 127.0.0.1 改写为手机所连接的电脑局域网真实 IP
+  Map<String, dynamic> toSyncJsonForRemote(String? localHostIp) {
+    var syncedEndpoint = endpoint.trim();
+    if (localHostIp != null && localHostIp.isNotEmpty && !localHostIp.startsWith('127.')) {
+      final parsed = Uri.tryParse(syncedEndpoint);
+      if (parsed != null && (parsed.host == 'localhost' || parsed.host == '127.0.0.1' || parsed.host == '::1')) {
+        syncedEndpoint = parsed.replace(host: localHostIp).toString();
+      }
+    }
+    return {
+      'enabled': enabled,
+      'providerId': providerId,
+      'endpoint': syncedEndpoint,
+      'apiKey': apiKey.trim(),
+      'model': model.trim(),
+      'avatarName': avatarName.trim().isEmpty ? '小葫芦' : avatarName.trim(),
+      'systemPrompt': systemPrompt.trim(),
+      'updatedAt': updatedAt,
+    };
+  }
+
+  factory DesktopLlmConfig.fromJson(Map<String, dynamic> json) {
+    return DesktopLlmConfig(
+      enabled: json['enabled'] as bool? ?? false,
+      providerId: json['providerId'] as String? ?? 'deepseek',
+      endpoint: json['endpoint'] as String? ?? 'https://api.deepseek.com/v1',
+      apiKey: json['apiKey'] as String? ?? '',
+      model: json['model'] as String? ?? 'deepseek-chat',
+      avatarName: json['avatarName'] as String? ?? '小葫芦',
+      systemPrompt: json['systemPrompt'] as String? ??
+          '你是糖葫芦智能助手“小葫芦”，性格开朗友好、回答简洁清晰，适合语音对话交流。',
+      updatedAt: json['updatedAt'] as String? ?? '',
+    );
+  }
+}

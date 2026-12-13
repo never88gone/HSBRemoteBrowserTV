@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -41,6 +42,7 @@ class HostController extends ChangeNotifier {
   String get certFingerprint => _tlsIdentity?.certSha256Hex ?? '';
 
   DesktopPermissionsConfig get permissions => storage.permissions;
+  DesktopLlmConfig get llmConfig => storage.llmConfig;
   List<TrustedMobileDevice> get trustedDevices => storage.trustedDevices;
   List<ConnectedClientInfo> get connectedClients => _server?.connectedClients ?? const [];
   bool get isAnyClientMonitoring => _server?.isAnyClientMonitoring ?? false;
@@ -92,6 +94,7 @@ class HostController extends ChangeNotifier {
         archName: archName,
         hostName: hostName,
         pinProvider: () => pairingPin,
+        hostIpResolver: _resolveMatchingLocalIp,
         onDevicePaired: (device) async {
           storage.trustedDevices.removeWhere((d) => d.clientId == device.clientId);
           storage.trustedDevices.insert(0, device);
@@ -173,6 +176,66 @@ class HostController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveAndSyncLlmConfig(DesktopLlmConfig next) async {
+    final saved = next.copyWith(updatedAt: DateTime.now().toIso8601String());
+    storage.llmConfig = saved;
+    await storage.save();
+    _server?.broadcastLlmConfig();
+    final onlineCount = connectedClients.length;
+    addAuditLog(
+      'ai',
+      '已保存大模型配置 (${saved.providerId}/${saved.model}, Key=${saved.maskedApiKey})，${onlineCount > 0 ? "并已加密推送至 $onlineCount 台在线手机" : "待手机连入后自动同步"}',
+    );
+    notifyListeners();
+  }
+
+  Future<(bool ok, String message)> testLlmConnectivity(DesktopLlmConfig cfg) async {
+    final raw = cfg.endpoint.trim();
+    if (raw.isEmpty) {
+      return (false, '请填写 API Endpoint 地址');
+    }
+    var urlStr = raw;
+    if (!urlStr.endsWith('/chat/completions')) {
+      urlStr = urlStr.endsWith('/') ? '${urlStr}chat/completions' : '$urlStr/chat/completions';
+    }
+    final uri = Uri.tryParse(urlStr);
+    if (uri == null || !uri.hasScheme) {
+      return (false, 'Endpoint URL 格式无效');
+    }
+    final sw = Stopwatch()..start();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.postUrl(uri);
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      if (cfg.apiKey.trim().isNotEmpty) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${cfg.apiKey.trim()}');
+      }
+      req.write(jsonEncode({
+        'model': cfg.model.trim(),
+        'messages': [
+          {'role': 'user', 'content': 'Hi, reply OK'}
+        ],
+        'max_tokens': 8,
+        'stream': false,
+      }));
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      final body = await resp.transform(utf8.decoder).join();
+      sw.stop();
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(body);
+        final reply = decoded is Map ? (decoded['choices']?[0]?['message']?['content']?.toString() ?? '') : '';
+        addAuditLog('ai', '大模型连通测试成功 (${cfg.model}, ${sw.elapsedMilliseconds}ms)');
+        return (true, '连通成功 (${sw.elapsedMilliseconds}ms) · 响应: ${reply.trim()}');
+      }
+      addAuditLog('ai', '大模型连通测试失败 (HTTP ${resp.statusCode})', isWarning: true);
+      return (false, 'HTTP ${resp.statusCode}: ${body.length > 120 ? body.substring(0, 120) : body}');
+    } catch (e) {
+      return (false, '请求异常: $e');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> revokeTrustedDevice(String clientId) async {
     final target = storage.trustedDevices.where((d) => d.clientId == clientId).firstOrNull;
     storage.trustedDevices.removeWhere((d) => d.clientId == clientId);
@@ -229,6 +292,17 @@ class HostController extends ChangeNotifier {
     }
   }
 
+  String _resolveMatchingLocalIp(String remoteIp) {
+    final parts = remoteIp.split('.');
+    if (parts.length == 4) {
+      final prefix = '${parts[0]}.${parts[1]}.${parts[2]}.';
+      for (final ip in localIPs) {
+        if (ip.startsWith(prefix)) return ip;
+      }
+    }
+    return primaryIP;
+  }
+
   Future<List<String>> _discoverLocalIPv4Addresses() async {
     final list = <String>[];
     try {
@@ -238,11 +312,14 @@ class HostController extends ChangeNotifier {
         includeLoopback: false,
       );
       for (final iface in interfaces) {
+        final ifLower = iface.name.toLowerCase();
+        final isVirtual = ifLower.startsWith('bridge') || ifLower.startsWith('utun') || ifLower.startsWith('vnic');
         for (final addr in iface.addresses) {
           final ip = addr.address;
-          if (ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('172.')) {
+          final isVmSubnet = ip.startsWith('192.168.64.') || ip.startsWith('198.18.') || ip.startsWith('127.');
+          if ((ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('172.')) && !isVirtual && !isVmSubnet) {
             if (!list.contains(ip)) list.insert(0, ip);
-          } else if (!ip.startsWith('198.18.') && !ip.startsWith('127.')) {
+          } else if (!ip.startsWith('127.') && !ip.startsWith('198.18.')) {
             if (!list.contains(ip)) list.add(ip);
           }
         }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../models/desktop_models.dart';
 import '../state/host_controller.dart';
 import '../theme/duo_theme.dart';
 
@@ -232,6 +233,8 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
     return Column(
       children: [
         _buildTelemetryCard(ctrl),
+        const SizedBox(height: 16),
+        _LlmSyncConfigCard(controller: ctrl),
         const SizedBox(height: 16),
         _buildTrustedDevicesCard(ctrl),
         const SizedBox(height: 16),
@@ -806,6 +809,361 @@ class _MetricTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _LlmPreset {
+  final String id;
+  final String label;
+  final String endpoint;
+  final String defaultModel;
+
+  const _LlmPreset(this.id, this.label, this.endpoint, this.defaultModel);
+}
+
+const _llmPresets = [
+  _LlmPreset('deepseek', 'DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat'),
+  _LlmPreset('openai', 'OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'),
+  _LlmPreset('qwen', '通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'),
+  _LlmPreset('moonshot', 'Kimi', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'),
+  _LlmPreset('ollama', 'Ollama 本地', 'http://localhost:11434/v1', 'qwen2.5:7b'),
+  _LlmPreset('custom', '自定义', '', ''),
+];
+
+class _LlmSyncConfigCard extends StatefulWidget {
+  final HostController controller;
+
+  const _LlmSyncConfigCard({required this.controller});
+
+  @override
+  State<_LlmSyncConfigCard> createState() => _LlmSyncConfigCardState();
+}
+
+class _LlmSyncConfigCardState extends State<_LlmSyncConfigCard> {
+  late final TextEditingController _endpointCtrl;
+  late final TextEditingController _apiKeyCtrl;
+  late final TextEditingController _modelCtrl;
+  late final TextEditingController _avatarNameCtrl;
+  late final TextEditingController _promptCtrl;
+
+  bool _enabled = false;
+  String _providerId = 'deepseek';
+  bool _obscureKey = true;
+  bool _showPersonaFields = false;
+  bool _isTesting = false;
+  bool? _lastTestOk;
+  String _statusNotice = '';
+  bool _hydrated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _endpointCtrl = TextEditingController();
+    _apiKeyCtrl = TextEditingController();
+    _modelCtrl = TextEditingController();
+    _avatarNameCtrl = TextEditingController();
+    _promptCtrl = TextEditingController();
+    _hydrateFromController();
+    widget.controller.addListener(_onControllerUpdated);
+  }
+
+  void _onControllerUpdated() {
+    if (!_hydrated && widget.controller.isInitialized) {
+      setState(_hydrateFromController);
+    }
+  }
+
+  void _hydrateFromController() {
+    final cfg = widget.controller.llmConfig;
+    _enabled = cfg.enabled;
+    _providerId = cfg.providerId;
+    _endpointCtrl.text = cfg.endpoint;
+    _apiKeyCtrl.text = cfg.apiKey;
+    _modelCtrl.text = cfg.model;
+    _avatarNameCtrl.text = cfg.avatarName;
+    _promptCtrl.text = cfg.systemPrompt;
+    if (widget.controller.isInitialized) {
+      _hydrated = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerUpdated);
+    _endpointCtrl.dispose();
+    _apiKeyCtrl.dispose();
+    _modelCtrl.dispose();
+    _avatarNameCtrl.dispose();
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  DesktopLlmConfig _buildCurrentConfig({bool? overrideEnabled}) {
+    return DesktopLlmConfig(
+      enabled: overrideEnabled ?? _enabled,
+      providerId: _providerId,
+      endpoint: _endpointCtrl.text.trim(),
+      apiKey: _apiKeyCtrl.text.trim(),
+      model: _modelCtrl.text.trim(),
+      avatarName: _avatarNameCtrl.text.trim().isEmpty ? '小葫芦' : _avatarNameCtrl.text.trim(),
+      systemPrompt: _promptCtrl.text.trim(),
+    );
+  }
+
+  Future<void> _onTestPressed() async {
+    setState(() {
+      _isTesting = true;
+      _lastTestOk = null;
+      _statusNotice = '正在测试 API 连通性...';
+    });
+    final (ok, msg) = await widget.controller.testLlmConnectivity(_buildCurrentConfig());
+    if (!mounted) return;
+    setState(() {
+      _isTesting = false;
+      _lastTestOk = ok;
+      _statusNotice = msg;
+    });
+  }
+
+  Future<void> _onSaveAndSyncPressed() async {
+    final cfg = _buildCurrentConfig(overrideEnabled: true);
+    if (cfg.endpoint.isEmpty || cfg.model.isEmpty) {
+      setState(() {
+        _lastTestOk = false;
+        _statusNotice = '请先填写 API Endpoint 与模型名称';
+      });
+      return;
+    }
+    setState(() => _enabled = true);
+    await widget.controller.saveAndSyncLlmConfig(cfg);
+    if (!mounted) return;
+    final online = widget.controller.connectedClients.length;
+    setState(() {
+      _lastTestOk = true;
+      _statusNotice = online > 0
+          ? '已保存并通过 TLS 同步到 $online 台在线手机'
+          : '已加密保存，手机连入后将自动同步用于人物实时对话';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final online = widget.controller.connectedClients.length;
+    return DuoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, color: DuoTheme.brandBlue, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '大模型 API 配置 · 手机人物实时对话同步',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: DuoTheme.textPrimary),
+                ),
+              ),
+              Switch(
+                value: _enabled,
+                onChanged: (v) async {
+                  setState(() => _enabled = v);
+                  await widget.controller.saveAndSyncLlmConfig(_buildCurrentConfig(overrideEnabled: v));
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '在此填写兼容 OpenAI 格式的大模型 API Key，保存后自动安全同步给已连接手机，驱动手机端人物头像实时语音/文字对话。',
+            style: TextStyle(fontSize: 11.5, color: DuoTheme.textSecondary, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _llmPresets.map((preset) {
+              final selected = _providerId == preset.id;
+              return ChoiceChip(
+                label: Text(preset.label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: selected ? Colors.white : DuoTheme.textSecondary)),
+                selected: selected,
+                selectedColor: DuoTheme.accentRed,
+                backgroundColor: DuoTheme.cardElevated,
+                side: BorderSide(color: selected ? DuoTheme.accentRed : DuoTheme.stroke),
+                onSelected: (_) {
+                  setState(() {
+                    _providerId = preset.id;
+                    if (preset.endpoint.isNotEmpty) {
+                      _endpointCtrl.text = preset.endpoint;
+                    }
+                    if (preset.defaultModel.isNotEmpty) {
+                      _modelCtrl.text = preset.defaultModel;
+                    }
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          _buildInputField(
+            controller: _endpointCtrl,
+            label: 'API Base URL (OpenAI 兼容)',
+            hint: 'https://api.deepseek.com/v1',
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: _buildInputField(
+                  controller: _apiKeyCtrl,
+                  label: 'API Key',
+                  hint: 'sk-xxxxxxxxxxxxxxxx',
+                  obscure: _obscureKey,
+                  suffix: IconButton(
+                    icon: Icon(_obscureKey ? Icons.visibility_off_rounded : Icons.visibility_rounded, size: 17, color: DuoTheme.textSecondary),
+                    onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                    tooltip: _obscureKey ? '显示 Key' : '隐藏 Key',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: _buildInputField(
+                  controller: _modelCtrl,
+                  label: '模型名称 (Model)',
+                  hint: 'deepseek-chat',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            onTap: () => setState(() => _showPersonaFields = !_showPersonaFields),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_showPersonaFields ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: DuoTheme.brandBlue),
+                  const SizedBox(width: 4),
+                  const Text('手机端数字人物昵称与人设提示词', style: TextStyle(fontSize: 12, color: DuoTheme.brandBlue, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          ),
+          if (_showPersonaFields) ...[
+            const SizedBox(height: 8),
+            _buildInputField(
+              controller: _avatarNameCtrl,
+              label: '人物头像昵称',
+              hint: '小葫芦',
+            ),
+            const SizedBox(height: 8),
+            _buildInputField(
+              controller: _promptCtrl,
+              label: '角色系统提示词 (System Prompt)',
+              hint: '输入人物性格与对话风格...',
+              maxLines: 2,
+            ),
+          ],
+          if (_statusNotice.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: (_lastTestOk == true ? DuoTheme.readyGreen : (_lastTestOk == false ? DuoTheme.accentRed : DuoTheme.brandBlue)).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _statusNotice,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: _lastTestOk == true ? DuoTheme.readyGreen : (_lastTestOk == false ? DuoTheme.accentRed : DuoTheme.textPrimary),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _isTesting ? null : _onTestPressed,
+                icon: _isTesting
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.network_check_rounded, size: 16),
+                label: Text(_isTesting ? '测试中...' : '测试连通性', style: const TextStyle(fontSize: 12.5)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: DuoTheme.textPrimary,
+                  side: const BorderSide(color: DuoTheme.strokeBright),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _onSaveAndSyncPressed,
+                  icon: const Icon(Icons.send_to_mobile_rounded, size: 16),
+                  label: Text(
+                    online > 0 ? '保存并同步至手机 ($online)' : '保存并启用自动同步',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: DuoTheme.accentRed,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputField({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    bool obscure = false,
+    int maxLines = 1,
+    Widget? suffix,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 11, color: DuoTheme.textSecondary, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 5),
+        TextField(
+          controller: controller,
+          obscureText: obscure,
+          maxLines: obscure ? 1 : maxLines,
+          style: const TextStyle(fontSize: 12.5, color: DuoTheme.textPrimary),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(fontSize: 12, color: DuoTheme.textMuted.withValues(alpha: 0.7)),
+            isDense: true,
+            filled: true,
+            fillColor: DuoTheme.cardElevated,
+            suffixIcon: suffix,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: DuoTheme.stroke),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: DuoTheme.brandBlue),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

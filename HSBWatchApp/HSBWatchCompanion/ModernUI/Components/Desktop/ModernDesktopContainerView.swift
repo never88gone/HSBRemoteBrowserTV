@@ -43,6 +43,7 @@ public struct ModernDesktopContainerView: View {
                     Text("遥控").tag(1)
                     Text("面板").tag(2)
                     Text("监控").tag(3)
+                    Text("对话").tag(4)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -55,8 +56,10 @@ public struct ModernDesktopContainerView: View {
                         ModernDesktopRemoteView(client: client, isWideDuo: isWideDuo)
                     case 2:
                         ModernDesktopControlCenterView(client: client, isWideDuo: isWideDuo)
-                    default:
+                    case 3:
                         ModernDesktopMonitorView(client: client)
+                    default:
+                        ModernAIAvatarChatView(embeddedInDesktop: true)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

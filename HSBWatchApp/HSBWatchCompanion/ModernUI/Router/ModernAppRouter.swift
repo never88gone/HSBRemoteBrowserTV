@@ -18,6 +18,7 @@ public enum HSBAppRoute: Hashable {
     case settings
     case aiModelCenter
     case llmTest
+    case aiAvatarChat
     case openSourceLibraries
     case contactUs
     case privacyPolicy
@@ -117,6 +118,9 @@ public final class HSBAppRouter: ObservableObject {
         case "ai_lab", "llm_test":
             popToRoot()
             push(.llmTest)
+        case "avatar", "avatar_chat", "ai_chat":
+            popToRoot()
+            push(.aiAvatarChat)
         case "about":
             popToRoot()
             push(.about)

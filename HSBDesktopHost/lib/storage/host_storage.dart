@@ -12,6 +12,7 @@ class HostStorage {
 
   String hostId = '';
   DesktopPermissionsConfig permissions = const DesktopPermissionsConfig();
+  DesktopLlmConfig llmConfig = const DesktopLlmConfig();
   List<TrustedMobileDevice> trustedDevices = [];
 
   HostStorage({this.overrideDir});
@@ -46,6 +47,9 @@ class HostStorage {
         if (map['permissions'] is Map<String, dynamic>) {
           permissions = DesktopPermissionsConfig.fromJson(map['permissions'] as Map<String, dynamic>);
         }
+        if (map['llmConfig'] is Map<String, dynamic>) {
+          llmConfig = DesktopLlmConfig.fromJson(map['llmConfig'] as Map<String, dynamic>);
+        }
         if (map['trustedDevices'] is List) {
           trustedDevices = (map['trustedDevices'] as List)
               .whereType<Map<String, dynamic>>()
@@ -65,6 +69,7 @@ class HostStorage {
     final map = {
       'hostId': hostId,
       'permissions': permissions.toJson(),
+      'llmConfig': llmConfig.toJson(),
       'trustedDevices': trustedDevices.map((e) => e.toJson()).toList(),
     };
     await _configFile.writeAsString(const JsonEncoder.withIndent('  ').convert(map), flush: true);

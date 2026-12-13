@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Security
 
 public struct DesktopPairedRecord: Codable, Equatable {
     public let hostKey: String
@@ -25,6 +26,9 @@ public final class DesktopCredentialStore {
 
     private static let clientIdKey = "HSBDesktopClientUUID_v1"
     private static let recordsKey = "HSBDesktopPairedRecords_v1"
+    private static let llmConfigKey = "HSBDesktopSyncedLlmConfig_v1"
+    private static let llmKeychainService = "com.never88gone.thlbrowserios.desktop.llm"
+    private static let llmKeychainAccount = "syncedApiKey"
 
     private init() {}
 
@@ -82,5 +86,63 @@ public final class DesktopCredentialStore {
         if let data = try? JSONEncoder().encode(map) {
             UserDefaults.standard.set(data, forKey: Self.recordsKey)
         }
+    }
+
+    // MARK: - 同步的大模型 API 配置 (API Key 存入 Keychain + 同步至自定义大模型服务)
+
+    public func saveSyncedLlmConfig(_ cfg: DesktopSyncedLlmConfig) {
+        saveApiKeyToKeychain(cfg.apiKey)
+        var sanitized = cfg
+        sanitized.apiKey = ""
+        if let data = try? JSONEncoder().encode(sanitized) {
+            UserDefaults.standard.set(data, forKey: Self.llmConfigKey)
+        }
+        if cfg.enabled && !cfg.endpoint.isEmpty && !cfg.model.isEmpty {
+            HSBLocalLLMManager.setCustomAPIEndpoint(cfg.endpoint)
+            HSBLocalLLMManager.setCustomAPIKey(cfg.apiKey)
+            HSBLocalLLMManager.setCustomAPIModel(cfg.model)
+            HSBLocalLLMManager.setUseCustomAPI(true)
+        }
+    }
+
+    public func loadSyncedLlmConfig() -> DesktopSyncedLlmConfig? {
+        guard let data = UserDefaults.standard.data(forKey: Self.llmConfigKey),
+              var cfg = try? JSONDecoder().decode(DesktopSyncedLlmConfig.self, from: data) else {
+            return nil
+        }
+        let keychainKey = loadApiKeyFromKeychain()
+        cfg.apiKey = !keychainKey.isEmpty ? keychainKey : (HSBLocalLLMManager.customAPIKey() ?? "")
+        return cfg
+    }
+
+    private func saveApiKeyToKeychain(_ key: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.llmKeychainService,
+            kSecAttrAccount as String: Self.llmKeychainAccount
+        ]
+        SecItemDelete(query as CFDictionary)
+        guard !key.isEmpty, let data = key.data(using: .utf8) else { return }
+        var insert = query
+        insert[kSecValueData as String] = data
+        insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(insert as CFDictionary, nil)
+    }
+
+    private func loadApiKeyFromKeychain() -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.llmKeychainService,
+            kSecAttrAccount as String: Self.llmKeychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let str = String(data: data, encoding: .utf8) else {
+            return ""
+        }
+        return str
     }
 }

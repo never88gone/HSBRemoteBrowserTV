@@ -12,6 +12,7 @@ class _ClientSession {
   final String clientId;
   final String deviceName;
   final String remoteAddress;
+  final String localAddress;
   final WebSocket socket;
   final DateTime connectedAt = DateTime.now();
   MonitorSubscription? monitorSub;
@@ -20,6 +21,7 @@ class _ClientSession {
     required this.clientId,
     required this.deviceName,
     required this.remoteAddress,
+    required this.localAddress,
     required this.socket,
   });
 }
@@ -43,6 +45,7 @@ class DesktopHostServer {
   final String hostName;
 
   final String Function() pinProvider;
+  final String Function(String remoteIp)? hostIpResolver;
   final Future<void> Function(TrustedMobileDevice device) onDevicePaired;
   final void Function(String category, String message, {bool isWarning}) onAuditLog;
   final void Function() onConnectionsChanged;
@@ -73,6 +76,7 @@ class DesktopHostServer {
     required this.archName,
     required this.hostName,
     required this.pinProvider,
+    this.hostIpResolver,
     required this.onDevicePaired,
     required this.onAuditLog,
     required this.onConnectionsChanged,
@@ -162,6 +166,7 @@ class DesktopHostServer {
 
   Future<void> _handleHttpRequest(HttpRequest request) async {
     final remoteIP = request.connectionInfo?.remoteAddress.address ?? 'unknown';
+    final localIP = hostIpResolver?.call(remoteIP) ?? '';
     if (request.uri.path == '/health') {
       request.response.headers.contentType = ContentType.json;
       request.response.write(jsonEncode({
@@ -179,7 +184,7 @@ class DesktopHostServer {
 
     if (WebSocketTransformer.isUpgradeRequest(request)) {
       final ws = await WebSocketTransformer.upgrade(request);
-      _attachControlWebSocket(ws, remoteIP);
+      _attachControlWebSocket(ws, remoteIP, localIP);
       return;
     }
 
@@ -187,7 +192,7 @@ class DesktopHostServer {
     await request.response.close();
   }
 
-  void _attachControlWebSocket(WebSocket ws, String remoteIP) {
+  void _attachControlWebSocket(WebSocket ws, String remoteIP, String localIP) {
     _ClientSession? session;
     final authTimeout = Timer(const Duration(seconds: 180), () {
       if (session == null) {
@@ -207,7 +212,7 @@ class DesktopHostServer {
 
         final type = msg['type'] as String? ?? '';
         if (session == null) {
-          final authed = await _handleAuthHandshake(ws, remoteIP, type, msg);
+          final authed = await _handleAuthHandshake(ws, remoteIP, localIP, type, msg);
           if (authed != null) {
             authTimeout.cancel();
             session = authed;
@@ -237,6 +242,7 @@ class DesktopHostServer {
   Future<_ClientSession?> _handleAuthHandshake(
     WebSocket ws,
     String remoteIP,
+    String localIP,
     String type,
     Map<String, dynamic> msg,
   ) async {
@@ -262,8 +268,8 @@ class DesktopHostServer {
           lastSeenAt: DateTime.now(),
         );
         await storage.save();
-        final s = _registerSession(clientId, deviceName, remoteIP, ws);
-        await _sendAuthSuccess(ws, issuedToken: null);
+        final s = _registerSession(clientId, deviceName, remoteIP, localIP, ws);
+        await _sendAuthSuccess(ws, localIP: localIP, issuedToken: null);
         onAuditLog('connect', '$deviceName ($remoteIP) 凭据免密连入');
         return s;
       }
@@ -304,8 +310,8 @@ class DesktopHostServer {
       );
       await onDevicePaired(record);
 
-      final s = _registerSession(clientId, deviceName, remoteIP, ws);
-      await _sendAuthSuccess(ws, issuedToken: newToken);
+      final s = _registerSession(clientId, deviceName, remoteIP, localIP, ws);
+      await _sendAuthSuccess(ws, localIP: localIP, issuedToken: newToken);
       onAuditLog('pair', '$deviceName ($remoteIP) 完成安全配对并建立长连接');
       return s;
     }
@@ -313,7 +319,7 @@ class DesktopHostServer {
     return null;
   }
 
-  _ClientSession _registerSession(String clientId, String deviceName, String remoteIP, WebSocket ws) {
+  _ClientSession _registerSession(String clientId, String deviceName, String remoteIP, String localIP, WebSocket ws) {
     final old = _sessions.remove(clientId);
     if (old != null && old.socket != ws) {
       old.socket.close();
@@ -322,6 +328,7 @@ class DesktopHostServer {
       clientId: clientId,
       deviceName: deviceName,
       remoteAddress: remoteIP,
+      localAddress: localIP,
       socket: ws,
     );
     _sessions[clientId] = session;
@@ -329,7 +336,7 @@ class DesktopHostServer {
     return session;
   }
 
-  Future<void> _sendAuthSuccess(WebSocket ws, {String? issuedToken}) async {
+  Future<void> _sendAuthSuccess(WebSocket ws, {required String localIP, String? issuedToken}) async {
     final telemetry = await nativeBridge.getTelemetry();
     _sendJson(ws, {
       'type': 'auth_ok',
@@ -344,7 +351,19 @@ class DesktopHostServer {
       },
       'permissions': storage.permissions.toJson(),
       'telemetry': telemetry,
+      if (storage.llmConfig.enabled && storage.llmConfig.isConfigured)
+        'llmConfig': storage.llmConfig.toSyncJsonForRemote(localIP),
     });
+  }
+
+  void broadcastLlmConfig() {
+    for (final s in _sessions.values) {
+      _sendJson(s.socket, {
+        'type': 'llm_config_sync',
+        'hostName': hostName,
+        'config': storage.llmConfig.toSyncJsonForRemote(s.localAddress),
+      });
+    }
   }
 
   void broadcastPermissions() {
@@ -508,6 +527,14 @@ class DesktopHostServer {
             'message': ok ? '已打开 $id' : '未能打开 $id',
           });
         }
+        break;
+
+      case 'llm.getConfig':
+        _sendJson(s.socket, {
+          'type': 'llm_config_sync',
+          'hostName': hostName,
+          'config': storage.llmConfig.toSyncJsonForRemote(s.localAddress),
+        });
         break;
 
       case 'monitor.start':

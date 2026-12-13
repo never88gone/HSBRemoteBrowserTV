@@ -357,7 +357,7 @@ public struct ModernHomeView: View {
             .accessibilityIdentifier("home_remote_button")
             .accessibilityLabel("进入双栏全能遥控台")
             
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 quickTileButton(
                     icon: "qrcode.viewfinder",
                     title: "扫码连大屏",
@@ -368,8 +368,17 @@ public struct ModernHomeView: View {
                 }
                 
                 quickTileButton(
+                    icon: "person.wave.2.fill",
+                    title: "AI 人物对话",
+                    color: DuoPalette.hawthornRed,
+                    accessibilityId: "home_avatar_chat_button"
+                ) {
+                    router.push(.aiAvatarChat)
+                }
+                
+                quickTileButton(
                     icon: "cpu.fill",
-                    title: "AI 模型中心",
+                    title: "模型中心",
                     color: DuoPalette.warmOrange,
                     accessibilityId: "home_ai_center_button"
                 ) {

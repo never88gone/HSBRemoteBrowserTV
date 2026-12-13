@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hsb_desktop_host/bridge/desktop_native_bridge.dart';
+import 'package:hsb_desktop_host/models/desktop_models.dart';
 import 'package:hsb_desktop_host/security/tls_identity_manager.dart';
 import 'package:hsb_desktop_host/server/desktop_host_server.dart';
 import 'package:hsb_desktop_host/storage/host_storage.dart';
@@ -123,6 +124,7 @@ void main() {
       archName: 'arm64',
       hostName: 'TestHost-Mac',
       pinProvider: () => pin,
+      hostIpResolver: (_) => '192.168.1.99',
       onDevicePaired: (device) async {
         storage.trustedDevices.removeWhere((d) => d.clientId == device.clientId);
         storage.trustedDevices.add(device);
@@ -318,6 +320,23 @@ void main() {
     expect(streamBytes.sublist(20, 20 + payloadLen), [0xFF, 0xD8, 0xFF, 0xE0, 1, 65, 0xFF, 0xD9]);
 
     ws2.add(jsonEncode({'type': 'monitor.stop'}));
+
+    // 6. 验证大模型 API Key 配置加密同步与 localhost -> 局域网 IP 自动重写
+    storage.llmConfig = const DesktopLlmConfig(
+      enabled: true,
+      providerId: 'ollama',
+      endpoint: 'http://localhost:11434/v1',
+      apiKey: 'sk-test-123456',
+      model: 'qwen2.5:7b',
+      avatarName: '小葫芦测试',
+    );
+    server.broadcastLlmConfig();
+    final syncEvt = await waitForMessage('llm_config_sync');
+    expect(syncEvt['config']['endpoint'], 'http://192.168.1.99:11434/v1');
+    expect(syncEvt['config']['apiKey'], 'sk-test-123456');
+    expect(syncEvt['config']['model'], 'qwen2.5:7b');
+    expect(syncEvt['config']['avatarName'], '小葫芦测试');
+
     await streamSub.cancel();
     await sub2.cancel();
     await ws2.close();

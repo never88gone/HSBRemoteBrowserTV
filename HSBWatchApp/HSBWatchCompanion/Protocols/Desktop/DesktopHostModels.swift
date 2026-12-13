@@ -169,3 +169,68 @@ public enum DesktopMonitorQualityPreset: String, CaseIterable, Identifiable {
         }
     }
 }
+
+public struct DesktopSyncedLlmConfig: Codable, Equatable {
+    public var enabled: Bool
+    public var providerId: String
+    public var endpoint: String
+    public var apiKey: String
+    public var model: String
+    public var avatarName: String
+    public var systemPrompt: String
+    public var syncedFromHostName: String
+    public var updatedAt: String
+
+    public init(
+        enabled: Bool = false,
+        providerId: String = "deepseek",
+        endpoint: String = "",
+        apiKey: String = "",
+        model: String = "",
+        avatarName: String = "小葫芦",
+        systemPrompt: String = "你是糖葫芦智能助手“小葫芦”，性格开朗友好、回答简洁清晰，适合语音对话交流。",
+        syncedFromHostName: String = "",
+        updatedAt: String = ""
+    ) {
+        self.enabled = enabled
+        self.providerId = providerId
+        self.endpoint = endpoint
+        self.apiKey = apiKey
+        self.model = model
+        self.avatarName = avatarName
+        self.systemPrompt = systemPrompt
+        self.syncedFromHostName = syncedFromHostName
+        self.updatedAt = updatedAt
+    }
+
+    public var isReadyForChat: Bool {
+        let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let md = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ak = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        return enabled && !ep.isEmpty && !md.isEmpty && (!ak.isEmpty || providerId == "ollama" || ep.contains("11434"))
+    }
+
+    public static func from(dict: [String: Any], hostName: String) -> DesktopSyncedLlmConfig? {
+        let enabled = dict["enabled"] as? Bool ?? false
+        let providerId = (dict["providerId"] as? String ?? "deepseek").trimmingCharacters(in: .whitespacesAndNewlines)
+        let endpoint = (dict["endpoint"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = (dict["apiKey"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = (dict["model"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let avatarName = (dict["avatarName"] as? String ?? "小葫芦").trimmingCharacters(in: .whitespacesAndNewlines)
+        let systemPrompt = (dict["systemPrompt"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let updatedAt = dict["updatedAt"] as? String ?? ""
+        return DesktopSyncedLlmConfig(
+            enabled: enabled,
+            providerId: providerId.isEmpty ? "custom" : providerId,
+            endpoint: endpoint,
+            apiKey: apiKey,
+            model: model,
+            avatarName: avatarName.isEmpty ? "小葫芦" : avatarName,
+            systemPrompt: systemPrompt.isEmpty
+                ? "你是糖葫芦智能助手“小葫芦”，性格开朗友好、回答简洁清晰，适合语音对话交流。"
+                : systemPrompt,
+            syncedFromHostName: hostName,
+            updatedAt: updatedAt
+        )
+    }
+}
