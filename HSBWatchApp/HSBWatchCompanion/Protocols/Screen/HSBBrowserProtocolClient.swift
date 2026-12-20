@@ -22,8 +22,11 @@ public final class HSBBrowserProtocolClient {
     private(set) var currentEndpoint: nw_endpoint_t?
     private(set) var currentDeviceName: String?
     private var internalIsConnected: Bool = false
+    public var hasDirectConnection: Bool {
+        return connection != nil && internalIsConnected
+    }
     public var isConnected: Bool {
-        if connection != nil && internalIsConnected {
+        if hasDirectConnection {
             return true
         }
         return HSBTVOSConnectionManager.shared().isConnected
@@ -64,14 +67,19 @@ public final class HSBBrowserProtocolClient {
     
     public func disconnect() {
         reconnectionPolicy.markManualDisconnect()
+        let hadConnection = (connection != nil || internalIsConnected)
         if let conn = connection {
             nw_connection_cancel(conn)
             connection = nil
         }
         parser.reset()
         internalIsConnected = false
-        DispatchQueue.main.async {
-            self.delegate?.browserClient(self, didChangeState: .disconnected)
+        currentEndpoint = nil
+        currentDeviceName = nil
+        if hadConnection {
+            DispatchQueue.main.async {
+                self.delegate?.browserClient(self, didChangeState: .disconnected)
+            }
         }
     }
     

@@ -24,30 +24,9 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
     
     init(coordinator: DualModeRemoteCoordinator) {
         self.coordinator = coordinator
-        self.state = coordinator.currentState
-        let legacyMgr = HSBTVOSConnectionManager.shared()
-        self.isTargetDesktopHost = coordinator.isCurrentTargetDesktopHost
-        self.targetDesktopOS = coordinator.currentTargetDesktopOS
-        self.isTargetMac = coordinator.isCurrentTargetMac && !coordinator.isCurrentTargetDesktopHost
-        self.targetDeviceName = coordinator.currentTargetDeviceName.isEmpty ? (coordinator.isCurrentTargetDesktopHost ? "电脑桌面" : "Mac") : coordinator.currentTargetDeviceName
-        
-        if coordinator.isCurrentTargetDesktopHost {
-            self.isHSBBrowserConnected = false
-            self.isHSBBrowserReconnecting = false
-            self.browserDeviceName = ""
-            self.isNativeConnected = coordinator.desktopClient.isConnected
-        } else if coordinator.isCurrentTargetMac {
-            self.isHSBBrowserConnected = false
-            self.isHSBBrowserReconnecting = false
-            self.browserDeviceName = ""
-            self.isNativeConnected = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: coordinator.currentTargetDeviceName)
-        } else {
-            self.isHSBBrowserConnected = legacyMgr.isConnected || coordinator.screenClient.isConnected
-            self.isHSBBrowserReconnecting = legacyMgr.isReconnecting
-            self.browserDeviceName = legacyMgr.deviceName ?? ""
-            self.isNativeConnected = coordinator.isAnyNativeConnected
-        }
         coordinator.delegate = self
+        
+        syncStates()
         
         NotificationCenter.default.addObserver(
             self,
@@ -96,76 +75,62 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
         bonjourDiscovery.cancelDiscoverySync()
     }
     
-    @objc private func handleConnectionStateNotification(_ note: Notification) {
-        DispatchQueue.main.async {
-            self.state = self.coordinator.currentState
-            self.isTargetDesktopHost = self.coordinator.isCurrentTargetDesktopHost
-            self.targetDesktopOS = self.coordinator.currentTargetDesktopOS
-            self.isTargetMac = self.coordinator.isCurrentTargetMac && !self.coordinator.isCurrentTargetDesktopHost
-            if self.coordinator.isCurrentTargetDesktopHost {
-                self.isHSBBrowserConnected = false
-                self.isHSBBrowserReconnecting = false
-                self.browserDeviceName = ""
-                self.isNativeConnected = self.coordinator.desktopClient.isConnected
-            } else if self.coordinator.isCurrentTargetMac {
-                self.isHSBBrowserConnected = false
-                self.isHSBBrowserReconnecting = false
-                self.browserDeviceName = ""
-                self.isNativeConnected = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: self.coordinator.currentTargetDeviceName)
+    /// 统一从协调器与各协议客户端聚合同步发布状态，杜绝各回调之间判断逻辑不一致
+    private func syncStates(overrideState: HSBConnectionState? = nil) {
+        self.state = overrideState ?? coordinator.currentState
+        self.isTargetDesktopHost = coordinator.isCurrentTargetDesktopHost
+        self.targetDesktopOS = coordinator.currentTargetDesktopOS
+        self.isTargetMac = coordinator.isCurrentTargetMac && !coordinator.isCurrentTargetDesktopHost
+        
+        if !coordinator.currentTargetDeviceName.isEmpty {
+            self.targetDeviceName = coordinator.currentTargetDeviceName
+        } else {
+            self.targetDeviceName = coordinator.isCurrentTargetDesktopHost ? "电脑桌面" : "Mac"
+        }
+        
+        if coordinator.isCurrentTargetDesktopHost {
+            self.isHSBBrowserConnected = false
+            self.isHSBBrowserReconnecting = false
+            self.browserDeviceName = ""
+            self.isNativeConnected = coordinator.desktopClient.isConnected
+        } else if coordinator.isCurrentTargetMac {
+            self.isHSBBrowserConnected = false
+            self.isHSBBrowserReconnecting = false
+            self.browserDeviceName = ""
+            self.isNativeConnected = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: coordinator.currentTargetDeviceName)
+        } else {
+            let legacyMgr = HSBTVOSConnectionManager.shared()
+            let screenActive = coordinator.isActiveTargetScreenConnected
+            self.isHSBBrowserConnected = screenActive
+            self.isHSBBrowserReconnecting = !screenActive && legacyMgr.isReconnecting
+            self.browserDeviceName = screenActive ? (legacyMgr.deviceName ?? coordinator.screenClient.currentDeviceName ?? "") : ""
+            
+            if coordinator.isCurrentTargetNativeAndroidTV {
+                self.isNativeConnected = coordinator.androidClient.isConnected
+            } else if coordinator.isCurrentTargetAndroidTV {
+                self.isNativeConnected = false
             } else {
-                let legacyMgr = HSBTVOSConnectionManager.shared()
-                self.isHSBBrowserConnected = legacyMgr.isConnected || self.coordinator.screenClient.isConnected
-                self.isHSBBrowserReconnecting = legacyMgr.isReconnecting
-                self.browserDeviceName = legacyMgr.deviceName ?? ""
-                self.isNativeConnected = self.coordinator.isAnyNativeConnected
+                self.isNativeConnected = coordinator.nativeClient.isConnected
             }
-            if !self.coordinator.currentTargetDeviceName.isEmpty {
-                self.targetDeviceName = self.coordinator.currentTargetDeviceName
-            }
+        }
+    }
+    
+    @objc private func handleConnectionStateNotification(_ note: Notification) {
+        let notifiedState = note.userInfo?["state"] as? HSBConnectionState
+        DispatchQueue.main.async {
+            self.syncStates(overrideState: notifiedState)
         }
     }
     
     @objc private func handleTVOSConnectionNotification(_ note: Notification) {
         DispatchQueue.main.async {
-            guard !self.coordinator.isCurrentTargetMac else {
-                self.isHSBBrowserConnected = false
-                self.isHSBBrowserReconnecting = false
-                return
-            }
-            let legacyMgr = HSBTVOSConnectionManager.shared()
-            self.isHSBBrowserConnected = legacyMgr.isConnected || self.coordinator.screenClient.isConnected
-            self.isHSBBrowserReconnecting = legacyMgr.isReconnecting
-            self.browserDeviceName = legacyMgr.deviceName ?? ""
-            self.isNativeConnected = self.coordinator.isAnyNativeConnected
+            self.syncStates()
         }
     }
     
     func coordinator(_ coordinator: DualModeRemoteCoordinator, didChangeState state: HSBConnectionState) {
         DispatchQueue.main.async {
-            self.state = state
-            self.isTargetDesktopHost = coordinator.isCurrentTargetDesktopHost
-            self.targetDesktopOS = coordinator.currentTargetDesktopOS
-            self.isTargetMac = coordinator.isCurrentTargetMac && !coordinator.isCurrentTargetDesktopHost
-            if coordinator.isCurrentTargetDesktopHost {
-                self.isHSBBrowserConnected = false
-                self.isHSBBrowserReconnecting = false
-                self.browserDeviceName = ""
-                self.isNativeConnected = coordinator.desktopClient.isConnected
-            } else if coordinator.isCurrentTargetMac {
-                self.isHSBBrowserConnected = false
-                self.isHSBBrowserReconnecting = false
-                self.browserDeviceName = ""
-                self.isNativeConnected = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: coordinator.currentTargetDeviceName)
-            } else {
-                let legacyMgr = HSBTVOSConnectionManager.shared()
-                self.isHSBBrowserConnected = legacyMgr.isConnected || coordinator.screenClient.isConnected
-                self.isHSBBrowserReconnecting = legacyMgr.isReconnecting
-                self.browserDeviceName = legacyMgr.deviceName ?? ""
-                self.isNativeConnected = coordinator.isAnyNativeConnected
-            }
-            if !coordinator.currentTargetDeviceName.isEmpty {
-                self.targetDeviceName = coordinator.currentTargetDeviceName
-            }
+            self.syncStates(overrideState: state)
         }
     }
     
@@ -174,10 +139,19 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
     nonisolated func bonjourDiscovery(_ discovery: HSBBonjourDiscovery, didFind device: HSBDiscoveredDevice) {
         Task { @MainActor in
             self.nearbyDiscoveredBrowserTV = device.name
+            guard !self.coordinator.isCurrentTargetDesktopHost, !self.coordinator.isCurrentTargetMac else {
+                return
+            }
             let legacyMgr = HSBTVOSConnectionManager.shared()
             if !legacyMgr.isConnected && !legacyMgr.isReconnecting {
                 let records = HSBTVOSConnectionManager.pairedTVRecords()
                 if !records.isEmpty {
+                    let targetName = self.coordinator.currentTargetDeviceName
+                    if !targetName.isEmpty &&
+                       targetName.caseInsensitiveCompare(device.name) != .orderedSame &&
+                       !targetName.lowercased().contains(device.name.lowercased()) {
+                        return
+                    }
                     if case .service(let name, let type, let domain, _) = device.endpoint {
                         let cEndpoint = nw_endpoint_create_bonjour_service(name, type, domain)
                         legacyMgr.connect(to: cEndpoint, deviceName: device.name)
@@ -248,7 +222,7 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
     @objc private func handleAirPlayRouteChangeNotification() {
         Task { @MainActor in
             guard self.coordinator.isCurrentTargetMac else { return }
-            self.isNativeConnected = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: self.coordinator.currentTargetDeviceName)
+            self.syncStates()
         }
     }
     

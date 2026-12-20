@@ -74,13 +74,22 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     }
     
     @objc public var isAndroidTV: Bool {
+        if isDesktopHost {
+            return false
+        }
+        if isNativeAndroidTV {
+            return true
+        }
+        if isNativeAppleTV {
+            return false
+        }
         let lowerModel = (modelName ?? "").lowercased()
         let lowerName = name.lowercased()
-        return isNativeAndroidTV || lowerModel.contains("android") || lowerName.contains("android") || (isBrowserApp && !isNativeAppleTV && !isMacDevice)
+        return lowerModel.contains("android") || lowerName.contains("android") || isBrowserApp
     }
     
     @objc public var isMacDevice: Bool {
-        if isDesktopHost {
+        if isDesktopHost || isNativeAppleTV || isNativeAndroidTV {
             return false
         }
         let lowerModel = (modelName ?? "").lowercased()
@@ -128,8 +137,11 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             return "Android TV · 糖葫芦大屏专属遥控就绪"
         }
         if isMacDevice {
-            let modelStr = modelName ?? "Mac"
-            return "macOS (\(modelStr)) · 原生隔空播放媒体控制"
+            let trimmedModel = (modelName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedModel.isEmpty && !trimmedModel.lowercased().contains("appletv") {
+                return "macOS (\(trimmedModel)) · 原生隔空播放媒体控制"
+            }
+            return "macOS · 原生隔空播放媒体控制"
         }
         if let model = modelName, !model.isEmpty {
             return "Apple TV (\(model)) · 系统原生硬件就绪"
@@ -150,8 +162,16 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     private var thlNWBrowser: NWBrowser?
     private let nwQueue = DispatchQueue(label: "com.never88gone.thlbrowserios.nwdiscovery", qos: .userInitiated)
     
+    private enum ServiceKind {
+        case companion
+        case thlTV
+        case androidRemote
+        case desktopHost
+    }
+
     private var services: [String: NetService] = [:]
     private var deviceMap: [String: HSBDiscoveredAppleTV] = [:]
+    private var serviceDeviceRegistry: [String: (deviceKey: String, kind: ServiceKind)] = [:]
     
     private let discoveryLock = NSRecursiveLock()
     private var observers: [String: ([HSBDiscoveredAppleTV]) -> Void] = [:]
@@ -211,6 +231,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             discoveryLock.lock()
             deviceMap.removeAll()
             services.removeAll()
+            serviceDeviceRegistry.removeAll()
             discoveryLock.unlock()
         }
         
@@ -272,6 +293,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     }
     
     private func probeLocalCandidates() {
+        #if targetEnvironment(simulator)
         let localHosts = ["10.0.2.15", "127.0.0.1"]
         let port: UInt16 = 56789
         for host in localHosts {
@@ -292,38 +314,31 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                 self.discoveryLock.lock()
                 if self.deviceMap[cleanName] == nil {
                     self.deviceMap[cleanName] = device
+                    self.serviceDeviceRegistry["local_\(host)"] = (deviceKey: cleanName, kind: .thlTV)
                 }
                 self.discoveryLock.unlock()
                 NSLog("[LocalProbe_THL] Active local Android TV found at %@:%d", host, port)
                 self.notifyChange()
             }
         }
+        #endif
     }
     
     private func handleNWBrowserResults(results: Set<NWBrowser.Result>, changes: Set<NWBrowser.Result.Change>) {
         for change in changes {
             if case let .removed(res) = change {
-                if case let .service(name, _, _, _) = res.endpoint {
-                    var cleanName = name
-                    if let range = cleanName.range(of: " (") {
-                        cleanName = String(cleanName[..<range.lowerBound])
-                    }
-                    discoveryLock.lock()
-                    let removed = deviceMap.removeValue(forKey: cleanName) != nil
-                    discoveryLock.unlock()
-                    if removed {
-                        notifyChange()
-                    }
+                if case let .service(name, type, _, _) = res.endpoint {
+                    let cleanName = Self.normalizedServiceBaseName(name)
+                    let serviceKey = "nw:\(name).\(type)"
+                    handleServiceRemoved(serviceKey: serviceKey, fallbackBaseName: cleanName)
                 }
             }
         }
         
         for result in results {
-            guard case let .service(name, _, _, _) = result.endpoint else { continue }
-            var cleanName = name
-            if let range = cleanName.range(of: " (") {
-                cleanName = String(cleanName[..<range.lowerBound])
-            }
+            guard case let .service(name, type, _, _) = result.endpoint else { continue }
+            let cleanName = Self.normalizedServiceBaseName(name)
+            let serviceKey = "nw:\(name).\(type)"
             
             var txtDict: [String: String] = [:]
             if case let .bonjour(txtRecord) = result.metadata {
@@ -337,6 +352,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             
             probeAndRegisterNWDevice(
                 endpoint: result.endpoint,
+                serviceKey: serviceKey,
                 cleanName: cleanName,
                 candidateIP: candidateIP,
                 port: port,
@@ -347,18 +363,18 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     
     private func probeAndRegisterNWDevice(
         endpoint: NWEndpoint,
+        serviceKey: String,
         cleanName: String,
         candidateIP: String?,
         port: UInt16,
         modelName: String
     ) {
-        let targetHost = candidateIP ?? "10.0.2.15"
         let probe = NWConnection(to: endpoint, using: .tcp)
         let queue = DispatchQueue(label: "com.tanghulu.nwprobe.\(cleanName)", qos: .userInitiated)
         let lock = NSLock()
         var completed = false
         
-        let finish = { [weak self] (success: Bool, resolvedHost: String) in
+        let finish = { [weak self] (success: Bool, resolvedHost: String?) in
             lock.lock()
             guard !completed else {
                 lock.unlock()
@@ -366,39 +382,60 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             }
             completed = true
             lock.unlock()
+            
+            let extractedHost = success ? Self.extractRemoteIPAddress(from: probe) : nil
             probe.cancel()
             
             guard let self = self, success else { return }
+            let finalHost = extractedHost ?? resolvedHost ?? candidateIP
+            guard let validHost = finalHost?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !validHost.isEmpty,
+                  Self.isAcceptableDiscoveredHost(validHost) else {
+                NSLog("[NWBrowser_THL] Skipped device %@: no usable LAN host resolved (candidate=%@)", cleanName, candidateIP ?? "nil")
+                return
+            }
+            
+            var bonjourEndpoint: nw_endpoint_t? = nil
+            if !Self.isNumericIPv4(validHost),
+               case let .service(svcName, svcType, svcDomain, _) = endpoint {
+                bonjourEndpoint = nw_endpoint_create_bonjour_service(svcName, svcType, svcDomain)
+            }
             
             self.upsertAndroidDevice(
                 cleanName: cleanName,
-                host: resolvedHost,
+                host: validHost,
                 browserPort: port,
                 androidRemotePort: nil,
-                modelName: modelName
+                modelName: modelName,
+                serviceKey: serviceKey,
+                preferredRawEndpoint: bonjourEndpoint
             )
             
-            NSLog("[NWBrowser_THL] Successfully discovered & probed Android TV: %@ at %@:%d", cleanName, resolvedHost, port)
+            NSLog("[NWBrowser_THL] Successfully discovered & probed Android TV: %@ at %@:%d", cleanName, validHost, port)
         }
         
         probe.stateUpdateHandler = { state in
             switch state {
             case .ready:
-                finish(true, targetHost)
+                finish(true, candidateIP)
             case .failed, .cancelled:
-                if let ip = candidateIP {
+                if let ip = candidateIP?.trimmingCharacters(in: .whitespacesAndNewlines), !ip.isEmpty {
                     Self.probeTCPConnection(host: ip, port: port, timeout: 0.8) { ok in
                         if ok {
                             finish(true, ip)
                         } else {
-                            // 降级尝试 127.0.0.1 探活（应对本地 adb forward 调试场景）
+                            #if targetEnvironment(simulator)
+                            // 仅模拟器调试降级尝试 127.0.0.1 探活（应对本地 adb forward 调试场景）
                             Self.probeTCPConnection(host: "127.0.0.1", port: port, timeout: 0.5) { localOk in
-                                finish(localOk, localOk ? "127.0.0.1" : targetHost)
+                                finish(localOk, localOk ? "127.0.0.1" : nil)
                             }
+                            #else
+                            finish(false, nil)
+                            #endif
                         }
                     }
                 } else {
-                    finish(false, targetHost)
+                    finish(false, nil)
                 }
             default:
                 break
@@ -407,7 +444,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         
         probe.start(queue: queue)
         queue.asyncAfter(deadline: .now() + 1.2) {
-            finish(false, targetHost)
+            finish(false, nil)
         }
     }
     
@@ -517,9 +554,62 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
     
     // MARK: - Internal Resolution & Filtering (核心过滤算法)
     
+    // MARK: - Host & Service Name Helpers
+
+    public static func normalizedServiceBaseName(_ rawName: String) -> String {
+        var clean = rawName
+        if let range = clean.range(of: " (") {
+            clean = String(clean[..<range.lowerBound])
+        }
+        return clean.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func extractRemoteIPAddress(from connection: NWConnection) -> String? {
+        guard let remote = connection.currentPath?.remoteEndpoint else { return nil }
+        if case let .hostPort(host, _) = remote {
+            switch host {
+            case .ipv4(let addr):
+                return stripZoneSuffix("\(addr)")
+            case .ipv6(let addr):
+                return stripZoneSuffix("\(addr)")
+            case .name(let name, _):
+                let clean = stripZoneSuffix(name)
+                return clean.isEmpty ? nil : clean
+            @unknown default:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private static func stripZoneSuffix(_ host: String) -> String {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let pct = trimmed.firstIndex(of: "%") {
+            return String(trimmed[..<pct])
+        }
+        return trimmed
+    }
+
+    public static func isAcceptableDiscoveredHost(_ host: String) -> Bool {
+        let clean = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean != "0.0.0.0", clean != "::" else { return false }
+        #if !targetEnvironment(simulator)
+        if clean == "10.0.2.15" || clean == "127.0.0.1" || clean == "::1" {
+            return false
+        }
+        #endif
+        return true
+    }
+
+    public static func isNumericIPv4(_ host: String) -> Bool {
+        var addr = in_addr()
+        return inet_pton(AF_INET, host, &addr) == 1
+    }
+
     fileprivate func processResolved(_ service: NetService) {
         let serviceType = service.type
         let serviceName = service.name
+        let serviceKey = "\(serviceName).\(serviceType)"
         NSLog("[BONJOUR_TRACE] didResolve name=%@, type=%@", serviceName, serviceType)
         
         let isCompanion = serviceType.contains("_companion-link")
@@ -532,10 +622,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             return
         }
         
-        var cleanName = serviceName
-        if let range = cleanName.range(of: " (") {
-            cleanName = String(cleanName[..<range.lowerBound])
-        }
+        let cleanName = Self.normalizedServiceBaseName(serviceName)
         
         var props: [String: String] = [:]
         if let txtData = service.txtRecordData(), !txtData.isEmpty {
@@ -609,7 +696,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                     host: host,
                     browserPort: port,
                     androidRemotePort: nil,
-                    modelName: model
+                    modelName: model,
+                    serviceKey: serviceKey
                 )
             }
             return
@@ -634,7 +722,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                     host: host,
                     browserPort: nil,
                     androidRemotePort: port,
-                    modelName: model
+                    modelName: model,
+                    serviceKey: serviceKey
                 )
             }
             return
@@ -665,36 +754,47 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                     streamPort: sPort,
                     osName: osName,
                     hostId: hostId,
-                    certFingerprint: fp
+                    certFingerprint: fp,
+                    serviceKey: serviceKey
                 )
             }
             return
         }
         
         // 分支 2：如果是 Apple TV 或 Mac 隔空播放设备 (_companion-link)
-        let modelName = props["rpMd"] ?? props["model"]
+        let rawModelName = props["rpMd"] ?? props["model"]
         let flagStr = props["rpFl"] ?? "0x0"
         let flags = UInt64(flagStr.replacingOccurrences(of: "0x", with: ""), radix: 16) ?? 0
         
-        log.info("Resolved Companion: \(serviceName) model=\(modelName ?? "nil") flags=0x\(String(flags, radix: 16))")
-        NSLog("[BONJOUR_TRACE] Companion flags=0x%llx, model=%@ for %@", flags, modelName ?? "nil", serviceName)
+        log.info("Resolved Companion: \(serviceName) model=\(rawModelName ?? "nil") flags=0x\(String(flags, radix: 16))")
+        NSLog("[BONJOUR_TRACE] Companion flags=0x%llx, model=%@ for %@", flags, rawModelName ?? "nil", serviceName)
         
         let isDeviceMac: Bool = {
-            let lowerM = (modelName ?? "").lowercased()
+            let lowerM = (rawModelName ?? "").lowercased()
             let lowerN = cleanName.lowercased()
             return lowerM.contains("mac") || lowerN.contains("mac")
         }()
-        let isAppleTV = (flags & 0x4000 != 0) || (modelName != nil && modelName!.contains("AppleTV"))
+        let isAppleTV = !isDeviceMac && ((flags & 0x4000 != 0) || (rawModelName != nil && rawModelName!.contains("AppleTV")))
         
         guard isAppleTV || isDeviceMac else {
             discoveryLock.lock()
             deviceMap.removeValue(forKey: cleanName)
+            serviceDeviceRegistry.removeValue(forKey: serviceKey)
             discoveryLock.unlock()
             notifyChange()
             log.info("Filtered out unsupported companion device: \(serviceName)")
             NSLog("[BONJOUR_TRACE] Filtered out unsupported: %@", serviceName)
             return
         }
+        
+        // Mac 上常有副服务把 rpMd 报为 AppleTV14,1，若已判定为 Mac 则过滤失真的 AppleTV 型号名
+        let sanitizedModelName: String? = {
+            guard let m = rawModelName, !m.isEmpty else { return isDeviceMac ? "Mac" : nil }
+            if isDeviceMac && m.lowercased().contains("appletv") {
+                return "Mac"
+            }
+            return m
+        }()
         
         let port = service.port > 0 ? UInt16(service.port) : 49152
         
@@ -710,6 +810,14 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             return
         }
         
+        // 多实例 companion 合并：已有有效内网 IPv4 时不让退化为 .local 的次实例覆盖
+        if let existing = deviceMap[cleanName],
+           Self.isNumericIPv4(existing.host),
+           !Self.isNumericIPv4(host) {
+            serviceDeviceRegistry[serviceKey] = (deviceKey: cleanName, kind: .companion)
+            return
+        }
+        
         let endpoint = nw_endpoint_create_host(host, "\(port)")
         
         let device = HSBDiscoveredAppleTV(
@@ -717,27 +825,30 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             name: cleanName,
             host: host,
             port: port,
-            modelName: modelName,
+            modelName: sanitizedModelName,
             isNativeAppleTV: !isDeviceMac,
             isBrowserApp: false,
             rawEndpoint: endpoint
         )
         
         deviceMap[cleanName] = device
+        serviceDeviceRegistry[serviceKey] = (deviceKey: cleanName, kind: .companion)
         notifyChange()
     }
     
     /// 统一注册或升级同一台 Mac/Windows 为完整桌面宿主设备 (去重掉降级的 Mac AirPlay 卡片)
-    private func upsertDesktopHostDevice(
+    func upsertDesktopHostDevice(
         cleanName: String,
         host: String,
         controlPort: UInt16,
         streamPort: UInt16,
         osName: String,
         hostId: String?,
-        certFingerprint: String?
+        certFingerprint: String?,
+        serviceKey: String? = nil
     ) {
         discoveryLock.lock()
+        let keyId = (hostId?.isEmpty == false) ? "desktop_\(hostId!)" : "desktop_\(cleanName)"
         let duplicateKeys = deviceMap.compactMap { key, dev -> String? in
             if !dev.isDesktopHost && dev.isMacDevice && (dev.host == host || dev.name.caseInsensitiveCompare(cleanName) == .orderedSame) {
                 return key
@@ -748,7 +859,6 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             deviceMap.removeValue(forKey: k)
         }
         
-        let keyId = (hostId?.isEmpty == false) ? "desktop_\(hostId!)" : "desktop_\(cleanName)"
         let endpoint = nw_endpoint_create_host(host, "\(controlPort)")
         let device = HSBDiscoveredAppleTV(
             id: keyId,
@@ -769,21 +879,26 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             rawEndpoint: endpoint
         )
         deviceMap[keyId] = device
+        if let sk = serviceKey {
+            serviceDeviceRegistry[sk] = (deviceKey: keyId, kind: .desktopHost)
+        }
         discoveryLock.unlock()
         notifyChange()
     }
     
     /// 统一注册或聚合同一 Android TV 上的糖葫芦大屏服务 (_thltv) 与系统原生遥控服务 (_androidtvremote2)
-    private func upsertAndroidDevice(
+    func upsertAndroidDevice(
         cleanName: String,
         host: String,
         browserPort: UInt16?,
         androidRemotePort: UInt16?,
-        modelName: String
+        modelName: String,
+        serviceKey: String? = nil,
+        preferredRawEndpoint: nw_endpoint_t? = nil
     ) {
         discoveryLock.lock()
         let existingPair = deviceMap.first { key, dev in
-            !dev.isMacDevice && !dev.isNativeAppleTV && (dev.host == host || key == cleanName)
+            !dev.isMacDevice && !dev.isNativeAppleTV && !dev.isDesktopHost && (dev.host == host || key == cleanName)
         }
         
         var finalName = cleanName
@@ -809,13 +924,16 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             }
             if oldKey != finalName {
                 deviceMap.removeValue(forKey: oldKey)
+                for (sk, entry) in serviceDeviceRegistry where entry.deviceKey == oldKey {
+                    serviceDeviceRegistry[sk] = (deviceKey: finalName, kind: entry.kind)
+                }
             }
         }
         
         let hasBrowser = finalBrowserPort != nil
         let hasNativeAndroid = finalAndroidPort != nil
         let primaryPort = finalBrowserPort ?? finalAndroidPort ?? HSBRemoteConstants.androidTVDefaultPort
-        let endpoint = nw_endpoint_create_host(host, "\(primaryPort)")
+        let endpoint = preferredRawEndpoint ?? nw_endpoint_create_host(host, "\(primaryPort)")
         
         let merged = HSBDiscoveredAppleTV(
             id: finalName,
@@ -830,8 +948,65 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             rawEndpoint: endpoint
         )
         deviceMap[finalName] = merged
+        if let sk = serviceKey {
+            let kind: ServiceKind = (androidRemotePort != nil) ? .androidRemote : .thlTV
+            serviceDeviceRegistry[sk] = (deviceKey: finalName, kind: kind)
+        }
         discoveryLock.unlock()
         notifyChange()
+    }
+
+    /// 精确处理服务下线事件：根据 serviceDeviceRegistry 追踪映射移除或降级能力，避免幽灵设备残留
+    func handleServiceRemoved(serviceKey: String, fallbackBaseName: String) {
+        discoveryLock.lock()
+        var didModify = false
+        if let removedEntry = serviceDeviceRegistry.removeValue(forKey: serviceKey) {
+            let deviceKey = removedEntry.deviceKey
+            let remainingKinds = serviceDeviceRegistry.values
+                .filter { $0.deviceKey == deviceKey }
+                .map { $0.kind }
+            
+            if remainingKinds.isEmpty {
+                didModify = (deviceMap.removeValue(forKey: deviceKey) != nil)
+            } else if let existing = deviceMap[deviceKey], !existing.isDesktopHost && !existing.isNativeAppleTV && !existing.isMacDevice {
+                let stillHasBrowser = remainingKinds.contains(.thlTV)
+                let stillHasAndroid = remainingKinds.contains(.androidRemote)
+                if existing.isBrowserApp != stillHasBrowser || existing.isNativeAndroidTV != stillHasAndroid {
+                    let downgraded = HSBDiscoveredAppleTV(
+                        id: existing.id,
+                        name: existing.name,
+                        host: existing.host,
+                        port: stillHasBrowser ? existing.port : existing.androidRemotePort,
+                        modelName: existing.modelName,
+                        isNativeAppleTV: false,
+                        isBrowserApp: stillHasBrowser,
+                        isNativeAndroidTV: stillHasAndroid,
+                        androidRemotePort: stillHasAndroid ? existing.androidRemotePort : 0,
+                        rawEndpoint: existing.rawEndpoint
+                    )
+                    deviceMap[deviceKey] = downgraded
+                    didModify = true
+                }
+            }
+        } else {
+            let remainingForName = services.values.filter {
+                Self.normalizedServiceBaseName($0.name) == fallbackBaseName
+            }
+            if remainingForName.isEmpty {
+                if deviceMap.removeValue(forKey: fallbackBaseName) != nil {
+                    didModify = true
+                }
+                let fallbackDesktopKey = "desktop_\(fallbackBaseName)"
+                if deviceMap.removeValue(forKey: fallbackDesktopKey) != nil {
+                    didModify = true
+                }
+            }
+        }
+        discoveryLock.unlock()
+        
+        if didModify {
+            notifyChange()
+        }
     }
     
     fileprivate func notifyChange() {
@@ -868,27 +1043,13 @@ extension HSBAppleTVDiscovery: NetServiceBrowserDelegate {
     
     public func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
         log.info("Removed Bonjour service: \(service.name) (\(service.type))")
-        discoveryLock.lock()
         let key = "\(service.name).\(service.type)"
+        discoveryLock.lock()
         services.removeValue(forKey: key)
-        
-        var cleanName = service.name
-        if let range = cleanName.range(of: " (") {
-            cleanName = String(cleanName[..<range.lowerBound])
-        }
-        
-        // 若该名称下已无其它服务，则从设备列表中移除
-        let remainingForName = services.values.filter { s in
-            var n = s.name
-            if let r = n.range(of: " (") { n = String(n[..<r.lowerBound]) }
-            return n == cleanName
-        }
-        if remainingForName.isEmpty {
-            deviceMap.removeValue(forKey: cleanName)
-        }
         discoveryLock.unlock()
         
-        notifyChange()
+        let cleanName = Self.normalizedServiceBaseName(service.name)
+        handleServiceRemoved(serviceKey: key, fallbackBaseName: cleanName)
     }
 }
 

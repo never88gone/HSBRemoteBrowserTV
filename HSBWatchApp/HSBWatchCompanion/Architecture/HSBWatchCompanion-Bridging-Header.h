@@ -19,6 +19,7 @@ static inline nw_content_context_t HSBGetDefaultMessageContext(void) {
 
 // 1. 核心网络与大屏遥控协议层 (10大类 Action 枚举、Payload 键常量、连接管理器单例)
 #import "HSBTVOSConnectionManager.h"
+#import "HSBTVOSInboundDispatcher.h"
 
 // 2. 现代暗黑调色板与全局主题管理器 (HSBThemeStyle、HSBThemePalette、HSBThemeManager)
 #import "HSBThemeManager.h"

@@ -26,6 +26,7 @@ public final class AppleTVNativeClient: NSObject {
     private let readQueue  = DispatchQueue(label: "com.tanghulu.native.read",  qos: .userInitiated)
     
     public private(set) var isConnected: Bool = false
+    public private(set) var isConnecting: Bool = false
     public private(set) var isPairing: Bool = false
     public private(set) var isSleeping: Bool = false
     public private(set) var currentDeviceName: String?
@@ -120,6 +121,14 @@ public final class AppleTVNativeClient: NSObject {
     
     // MARK: - Connection & Pairing
     public func connect(host: String, deviceName: String, port: UInt16 = 49152) {
+        let targetPort = port > 0 ? port : 49152
+        if currentHost == host && currentPort == targetPort && (isConnected || isConnecting || isPairing) {
+            NSLog("[ATV_CONNECT] Already connecting/connected to %@ at %@:%d, skipping duplicate connect", deviceName, host, targetPort)
+            if isConnected {
+                self.delegate?.nativeClient(self, didChangeState: .ready(deviceName: deviceName, mode: .nativeOnly))
+            }
+            return
+        }
         userInitiatedDisconnect = false
         autoReconnectWorkItem?.cancel()
         autoReconnectWorkItem = nil
@@ -127,7 +136,8 @@ public final class AppleTVNativeClient: NSObject {
         
         currentHost = host
         currentDeviceName = deviceName
-        currentPort = port
+        currentPort = targetPort
+        isConnecting = true
         
         let endpoint = NWEndpoint.hostPort(
             host: NWEndpoint.Host(host),
@@ -150,10 +160,10 @@ public final class AppleTVNativeClient: NSObject {
         transport.reset()
         transport.resetNonces()
         
-        // 12 秒连接与探测超时保护，避免由于真机休眠导致挂起在“正在连接”
+        // 12 秒连接与探测超时保护，避免由于真机休眠导致挂起在“正在连接”（若已进入配对输入 PIN 阶段则不超杀）
         let timeoutItem = DispatchWorkItem { [weak self] in
-            guard let self = self, !self.isConnected, self.connectionEpoch == entryEpoch else { return }
-            self.disconnect()
+            guard let self = self, !self.isConnected, !self.isPairing, self.connectionEpoch == entryEpoch else { return }
+            self.disconnect(userInitiated: false)
             self.delegate?.nativeClient(self, didChangeState: .failed(error: "设备待机或未响应"))
         }
         self.connectTimeoutItem = timeoutItem
@@ -205,6 +215,7 @@ public final class AppleTVNativeClient: NSObject {
                 await MainActor.run { [weak self] in
                     guard let self = self, self.connectionEpoch == entryEpoch else { return }
                     self.connectTimeoutItem?.cancel()
+                    self.isConnecting = false
                     self.delegate?.nativeClient(self, didChangeState: .failed(error: error.localizedDescription))
                 }
             }
@@ -230,6 +241,7 @@ public final class AppleTVNativeClient: NSObject {
         
         let wasConnected = isConnected
         isConnected = false
+        isConnecting = false
         isPairing = false
         
         if wasConnected && userInitiated {
@@ -252,6 +264,7 @@ public final class AppleTVNativeClient: NSObject {
                 case .connected:
                     NSLog("[ATV_CONNECT] PairingFlow state: .connected for %@", device.name)
                     self.isConnected = true
+                    self.isConnecting = false
                     self.isSleeping = false
                     self.isPairing = false
                     let stored = self.credentialStore.load(deviceID: device.id)
@@ -268,6 +281,7 @@ public final class AppleTVNativeClient: NSObject {
                     NSLog("[ATV_CONNECT] PairingFlow state: .awaitingPairingPin for %@", device.name)
                     self.connectTimeoutItem?.cancel()
                     self.connectTimeoutItem = nil
+                    self.isConnecting = false
                     self.isPairing = true
                     self.delegate?.nativeClient(self, didChangeState: .pairing(deviceName: device.name, pinNeeded: true))
                     self.delegate?.nativeClient(self, didRequirePINCompletion: { [weak self] pin in
@@ -278,6 +292,7 @@ public final class AppleTVNativeClient: NSObject {
                 case .error(let msg):
                     NSLog("[ATV_CONNECT] PairingFlow state: .error: %@", msg)
                     self.isConnected = false
+                    self.isConnecting = false
                     self.isPairing = false
                     // 关键修复：绝不在网络瞬断或配对过程中删除凭据！
                     // 仅通知状态流转，保留凭据以便后续免密重连
@@ -286,6 +301,7 @@ public final class AppleTVNativeClient: NSObject {
                 case .disconnected:
                     NSLog("[ATV_CONNECT] PairingFlow state: .disconnected")
                     self.isConnected = false
+                    self.isConnecting = false
                     self.isPairing = false
                     self.delegate?.nativeClient(self, didChangeState: .disconnected)
                     

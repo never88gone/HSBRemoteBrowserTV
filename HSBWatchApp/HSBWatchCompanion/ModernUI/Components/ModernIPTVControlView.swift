@@ -90,7 +90,11 @@ public struct ModernIPTVControlView: View {
         }
         .task(id: vm.pendingRequestId) {
             guard let requestId = vm.pendingRequestId else { return }
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled, vm.pendingRequestId == requestId else { return }
+            // 若电视端从旧播放列表切换到新源而先 popToRoot，1.6s 后安静补发一次 catalog 请求确保拿到新源目录
+            vm.retryPendingCatalogIfNeeded(isConnected: isConnected, onRequestCatalog: onRequestCatalog, expectedRequestId: requestId)
+            try? await Task.sleep(for: .milliseconds(6400))
             guard !Task.isCancelled, vm.pendingRequestId == requestId else { return }
             vm.pendingRequestId = nil
             vm.isLoading = false

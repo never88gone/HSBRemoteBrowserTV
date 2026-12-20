@@ -8,6 +8,7 @@ import SwiftUI
 public struct ModernIPTVRemotePanel: View {
     public let isConnected: Bool
     public var isWideDuo: Bool = false
+    @State private var currentSelectedSource: String = ""
     
     public init(isConnected: Bool, isWideDuo: Bool = false) {
         self.isConnected = isConnected
@@ -22,10 +23,11 @@ public struct ModernIPTVRemotePanel: View {
                 handleAction(action)
             },
             onPlayChannel: { name, channelId in
-                handlePlayChannel(name: name, channelId: channelId)
+                handlePlayChannel(name: name, channelId: channelId, source: currentSelectedSource)
             },
             onRequestCatalog: { query, group, offset, limit, source, requestId in
-                HSBTVOSConnectionManager.shared().sendPayload([
+                currentSelectedSource = source
+                sendScreenPayload([
                     HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvChannels.rawValue,
                     "request": "catalog",
                     "query": query,
@@ -37,7 +39,7 @@ public struct ModernIPTVRemotePanel: View {
                 ])
             },
             onFavoriteChange: { channelId, shouldFavorite in
-                HSBTVOSConnectionManager.shared().sendPayload([
+                sendScreenPayload([
                     HSBRemotePayloadKeyAction: shouldFavorite
                         ? HSBRemoteSimulateAction.iptvAddFavorite.rawValue
                         : HSBRemoteSimulateAction.iptvDeleteFavorite.rawValue,
@@ -52,10 +54,10 @@ public struct ModernIPTVRemotePanel: View {
                     HSBRemotePayloadKeyRequestId: requestId
                 ]
                 if let epgURL, !epgURL.isEmpty { payload["epgURL"] = epgURL }
-                HSBTVOSConnectionManager.shared().sendPayload(payload)
+                sendScreenPayload(payload)
             },
             onImportEPG: { sourceName, url, requestId in
-                HSBTVOSConnectionManager.shared().sendPayload([
+                sendScreenPayload([
                     HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvImportEPG.rawValue,
                     HSBRemotePayloadKeyUrl: url,
                     "sourceName": sourceName,
@@ -66,21 +68,21 @@ public struct ModernIPTVRemotePanel: View {
                 handleImportFile(type: type, name: name, data: data, requestId: requestId)
             },
             onRequestSources: {
-                HSBTVOSConnectionManager.shared().sendSimulateAction(.iptvGetSources)
+                sendScreenAction(.iptvGetSources)
             },
             onDeleteSource: { name in
-                HSBTVOSConnectionManager.shared().sendSimulateAction(.iptvDeleteSource, withParams: [
+                sendScreenAction(.iptvDeleteSource, params: [
                     HSBRemotePayloadKeyName: name
                 ])
             },
             onRefreshSource: { name, requestId in
-                HSBTVOSConnectionManager.shared().sendSimulateAction(.iptvRefreshSource, withParams: [
+                sendScreenAction(.iptvRefreshSource, params: [
                     HSBRemotePayloadKeyName: name,
                     HSBRemotePayloadKeyRequestId: requestId
                 ])
             },
             onConfirmSourceRefresh: { requestId, approved in
-                HSBTVOSConnectionManager.shared().sendSimulateAction(.iptvRefreshSource, withParams: [
+                sendScreenAction(.iptvRefreshSource, params: [
                     HSBRemotePayloadKeyRequestId: requestId,
                     "confirmRefresh": approved
                 ])
@@ -98,10 +100,10 @@ public struct ModernIPTVRemotePanel: View {
                 if let channelID = request.channelID { payload["channelID"] = channelID }
                 if let epgChannelID = request.epgChannelID { payload["epgChannelID"] = epgChannelID }
                 if let mode = request.mode { payload["mode"] = mode }
-                HSBTVOSConnectionManager.shared().sendPayload(payload)
+                sendScreenPayload(payload)
             },
             onConfirmPlaylistImport: { requestId, approved, includeEPG in
-                HSBTVOSConnectionManager.shared().sendPayload([
+                sendScreenPayload([
                     HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvImportSource.rawValue,
                     HSBRemotePayloadKeyRequestId: requestId,
                     "confirmImport": approved,
@@ -111,9 +113,29 @@ public struct ModernIPTVRemotePanel: View {
         )
     }
     
-    private func handleAction(_ action: HSBRemoteSimulateAction) {
+    private var isScreenChannelActive: Bool {
+        HSBTVOSConnectionManager.shared().isConnected || DualModeRemoteCoordinator.shared.screenClient.hasDirectConnection
+    }
+    
+    private func sendScreenAction(_ action: HSBRemoteSimulateAction, params: [String: Any]? = nil) {
+        var payload: [String: Any] = [HSBRemotePayloadKeyAction: action.rawValue]
+        if let params {
+            for (k, v) in params { payload[k] = v }
+        }
+        sendScreenPayload(payload)
+    }
+    
+    private func sendScreenPayload(_ payload: [String: Any]) {
         if HSBTVOSConnectionManager.shared().isConnected {
-            HSBTVOSConnectionManager.shared().sendSimulateAction(action)
+            HSBTVOSConnectionManager.shared().sendPayload(payload)
+        } else if DualModeRemoteCoordinator.shared.screenClient.hasDirectConnection {
+            DualModeRemoteCoordinator.shared.screenClient.send(command: .raw(payload: payload))
+        }
+    }
+    
+    private func handleAction(_ action: HSBRemoteSimulateAction) {
+        if isScreenChannelActive {
+            sendScreenAction(action)
             return
         }
         switch action {
@@ -137,18 +159,29 @@ public struct ModernIPTVRemotePanel: View {
             DualModeRemoteCoordinator.shared.sendSystemKey(.playPause)
         case .menu:
             DualModeRemoteCoordinator.shared.sendSystemKey(.menu)
+        case .channelUp:
+            DualModeRemoteCoordinator.shared.sendDPad(direction: .up, action: .tap)
+        case .channelDown:
+            DualModeRemoteCoordinator.shared.sendDPad(direction: .down, action: .tap)
         default:
             break
         }
     }
     
-    private func handlePlayChannel(name: String, channelId: String) {
-        if HSBTVOSConnectionManager.shared().isConnected {
-            HSBTVOSConnectionManager.shared().sendPayload([
+    private func handlePlayChannel(name: String, channelId: String, source: String) {
+        if isScreenChannelActive {
+            var payload: [String: Any] = [
                 HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvPlayChannel.rawValue,
                 HSBRemotePayloadKeyChannel: name,
                 HSBRemotePayloadKeyId: channelId
-            ])
+            ]
+            if !source.isEmpty {
+                payload["source"] = source
+            }
+            if !channelId.isEmpty && channelId == name && Int(channelId) != nil {
+                payload[HSBRemotePayloadKeyDigit] = channelId
+            }
+            sendScreenPayload(payload)
             return
         }
         let encodedName = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
@@ -162,18 +195,42 @@ public struct ModernIPTVRemotePanel: View {
         let chunkCount = (data.count + chunkSize - 1) / chunkSize
         Task.detached(priority: .userInitiated) {
             for index in 0..<chunkCount {
+                let connected = await MainActor.run {
+                    HSBTVOSConnectionManager.shared().isConnected || DualModeRemoteCoordinator.shared.screenClient.hasDirectConnection
+                }
+                guard connected else {
+                    await MainActor.run {
+                        NotificationCenter.default.post(
+                            name: .HSBIPTVImportResultUpdated,
+                            object: nil,
+                            userInfo: [
+                                HSBRemotePayloadKeyRequestId: requestId,
+                                "success": false,
+                                HSBRemotePayloadKeyMessage: "文件传输中断：与电视大屏连接已断开。"
+                            ]
+                        )
+                    }
+                    return
+                }
                 let lower = index * chunkSize
                 let upper = min(lower + chunkSize, data.count)
                 let chunk = data.subdata(in: lower..<upper).base64EncodedString()
-                HSBTVOSConnectionManager.shared().sendPayload([
-                    HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvFileChunk.rawValue,
-                    HSBRemotePayloadKeyRequestId: requestId,
-                    "fileType": type,
-                    HSBRemotePayloadKeyName: name,
-                    "index": index,
-                    "chunkCount": chunkCount,
-                    "data": chunk
-                ])
+                await MainActor.run {
+                    let payload: [String: Any] = [
+                        HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.iptvFileChunk.rawValue,
+                        HSBRemotePayloadKeyRequestId: requestId,
+                        "fileType": type,
+                        HSBRemotePayloadKeyName: name,
+                        "index": index,
+                        "chunkCount": chunkCount,
+                        "data": chunk
+                    ]
+                    if HSBTVOSConnectionManager.shared().isConnected {
+                        HSBTVOSConnectionManager.shared().sendPayload(payload)
+                    } else if DualModeRemoteCoordinator.shared.screenClient.hasDirectConnection {
+                        DualModeRemoteCoordinator.shared.screenClient.send(command: .raw(payload: payload))
+                    }
+                }
                 try? await Task.sleep(for: .milliseconds(12))
             }
         }

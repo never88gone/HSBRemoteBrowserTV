@@ -46,6 +46,7 @@ public struct ModernDesktopContainerView: View {
                     Text("对话").tag(4)
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("desktop_mode_picker")
                 .padding(.horizontal, 16)
 
                 Group {
@@ -88,9 +89,10 @@ public struct ModernDesktopContainerView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(DuoPalette.cardElevated))
-                    .overlay(Capsule().stroke(DuoPalette.warmOrange.opacity(0.6), lineWidth: 1))
-                    .padding(.top, 54)
+                    .background(Capsule().fill(DuoPalette.cardElevated.opacity(0.96)))
+                    .overlay(Capsule().stroke(DuoPalette.warmOrange.opacity(0.65), lineWidth: 1))
+                    .padding(.top, 98)
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -116,6 +118,8 @@ public struct ModernDesktopContainerView: View {
                     .background(Circle().fill(DuoPalette.cardElevated))
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("desktop_back_button")
+            .accessibilityLabel("返回首页")
 
             HStack(spacing: 8) {
                 Image(systemName: isMac ? "laptopcomputer" : "pc")
@@ -151,6 +155,8 @@ public struct ModernDesktopContainerView: View {
                     .foregroundColor(DuoPalette.textSecondary)
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("desktop_disconnect_button")
+            .accessibilityLabel("断开桌面连接")
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)

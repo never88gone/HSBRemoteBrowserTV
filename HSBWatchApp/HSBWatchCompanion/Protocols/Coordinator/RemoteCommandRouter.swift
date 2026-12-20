@@ -21,6 +21,11 @@ public final class RemoteCommandRouter {
     private var currentMode: HSBRemoteMode { coordinator.currentMode }
     private var isCurrentTargetMac: Bool { coordinator.isCurrentTargetMac }
     private var isCurrentTargetDesktopHost: Bool { coordinator.isCurrentTargetDesktopHost }
+    private var isDirectScreenConnected: Bool { screenClient.hasDirectConnection }
+    private var isLegacyScreenConnected: Bool {
+        coordinator.isMatchingLegacyScreenTarget(name: coordinator.currentTargetDeviceName, host: coordinator.currentTargetHost)
+    }
+    private var isAnyScreenConnected: Bool { isDirectScreenConnected || isLegacyScreenConnected }
     
     // 原生 Android TV 触控板滑动导航累加器（无大屏光标时提供 Google TV 风格滑动切焦点）
     private var androidSwipeAccumX: CGFloat = 0
@@ -56,7 +61,7 @@ public final class RemoteCommandRouter {
             }
             return
         }
-        if HSBTVOSConnectionManager.shared().isConnected {
+        if isLegacyScreenConnected && action == .tap {
             let simAction: HSBRemoteSimulateAction = {
                 switch direction {
                 case .up: return .up
@@ -69,7 +74,9 @@ public final class RemoteCommandRouter {
         }
         switch currentMode {
         case .screenOnly:
-            screenClient.send(command: .button(action: direction.actionName))
+            if isDirectScreenConnected {
+                screenClient.send(command: .button(action: direction.actionName))
+            }
         case .nativeOnly:
             if androidClient.isConnected {
                 androidClient.sendDPad(direction: direction, action: action)
@@ -85,20 +92,22 @@ public final class RemoteCommandRouter {
                 nativeClient.sendSystemKey(sysKey, action: action)
             }
         case .dual:
-            if screenClient.isConnected {
+            if isDirectScreenConnected {
                 screenClient.send(command: .button(action: direction.actionName))
-            } else if androidClient.isConnected {
-                androidClient.sendDPad(direction: direction, action: action)
-            } else {
-                let sysKey: SystemKey = {
-                    switch direction {
-                    case .up: return .up
-                    case .down: return .down
-                    case .left: return .left
-                    case .right: return .right
-                    }
-                }()
-                nativeClient.sendSystemKey(sysKey, action: action)
+            } else if !isLegacyScreenConnected {
+                if androidClient.isConnected {
+                    androidClient.sendDPad(direction: direction, action: action)
+                } else {
+                    let sysKey: SystemKey = {
+                        switch direction {
+                        case .up: return .up
+                        case .down: return .down
+                        case .left: return .left
+                        case .right: return .right
+                        }
+                    }()
+                    nativeClient.sendSystemKey(sysKey, action: action)
+                }
             }
         }
     }
@@ -114,8 +123,11 @@ public final class RemoteCommandRouter {
             MacMediaCommandDispatcher.dispatchCommand("play_pause")
             return
         }
-        if HSBTVOSConnectionManager.shared().isConnected {
+        if isLegacyScreenConnected && action == .tap {
             HSBTVOSConnectionManager.shared().sendSimulateAction(.select)
+            if currentMode != .nativeOnly {
+                return
+            }
         }
         if currentMode == .nativeOnly {
             if androidClient.isConnected {
@@ -124,9 +136,9 @@ public final class RemoteCommandRouter {
                 nativeClient.sendSystemKey(.select, action: action)
             }
         } else {
-            if screenClient.isConnected {
+            if isDirectScreenConnected {
                 screenClient.send(command: .button(action: "select"))
-            } else if currentMode == .dual {
+            } else if !isLegacyScreenConnected && currentMode == .dual {
                 if androidClient.isConnected {
                     androidClient.sendSelect(action: action)
                 } else {
@@ -144,21 +156,20 @@ public final class RemoteCommandRouter {
         }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        // 核心修复：只要大屏通道（TLS 1.2专线）连通，必须无条件发送 mac_pan 驱动糖葫芦浏览器光标移动
-        if screenClient.isConnected || legacyMgr.isConnected {
+        // 核心修复：大屏通道精准区分直连 vs Legacy，避免同一通道发送两次造成两倍光标速度
+        if isDirectScreenConnected {
             screenClient.send(command: .pan(dx: dx, dy: dy))
-            if legacyMgr.isConnected {
-                let scaledDx = dx * HSBRemoteConstants.cursorScale
-                let scaledDy = dy * HSBRemoteConstants.cursorScale
-                legacyMgr.sendPayload([
-                    "action": "mac_pan",
-                    "dx": scaledDx,
-                    "dy": scaledDy
-                ])
-            }
+        } else if isLegacyScreenConnected {
+            let scaledDx = dx * HSBRemoteConstants.cursorScale
+            let scaledDy = dy * HSBRemoteConstants.cursorScale
+            legacyMgr.sendPayload([
+                "action": "mac_pan",
+                "dx": scaledDx,
+                "dy": scaledDy
+            ])
         }
         // 如果处于原生 Android TV 且大屏专线未连，将触控滑动转换为 D-Pad 焦点切换
-        if androidClient.isConnected && !legacyMgr.isConnected && !screenClient.isConnected {
+        if androidClient.isConnected && !isAnyScreenConnected {
             let now = Date()
             if now.timeIntervalSince(androidLastSwipeAt) > 0.35 {
                 androidSwipeAccumX = 0
@@ -180,7 +191,7 @@ public final class RemoteCommandRouter {
             return
         }
         // 如果处于原生 Apple TV 通道且大屏专线未连，向系统发送原生微操触控点
-        if nativeClient.isConnected && !legacyMgr.isConnected && !screenClient.isConnected {
+        if nativeClient.isConnected && !isAnyScreenConnected {
             let pt = CGPoint(x: 500.0 + dx, y: 500.0 + dy)
             nativeClient.sendTouchEvent(phase: 2, point: pt)
         }
@@ -199,8 +210,9 @@ public final class RemoteCommandRouter {
         }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        if screenClient.isConnected || legacyMgr.isConnected {
+        if isDirectScreenConnected {
             screenClient.send(command: .tap(mode: mode, point: point))
+        } else if isLegacyScreenConnected {
             var dict: [String: Any] = ["action": "mac_tap", "mode": mode]
             if let pt = point {
                 dict["x"] = Double(pt.x)
@@ -208,7 +220,7 @@ public final class RemoteCommandRouter {
             }
             legacyMgr.sendPayload(dict)
         }
-        if androidClient.isConnected && !legacyMgr.isConnected && !screenClient.isConnected {
+        if androidClient.isConnected && !isAnyScreenConnected {
             if mode == 2 {
                 androidClient.sendKey(.back)
             } else {
@@ -216,7 +228,7 @@ public final class RemoteCommandRouter {
             }
             return
         }
-        if nativeClient.isConnected && !legacyMgr.isConnected && !screenClient.isConnected {
+        if nativeClient.isConnected && !isAnyScreenConnected {
             nativeClient.sendTouchEvent(phase: 1, point: point ?? CGPoint(x: 500, y: 500))
         }
     }
@@ -228,17 +240,16 @@ public final class RemoteCommandRouter {
         }
         if isCurrentTargetMac { return }
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        if screenClient.isConnected || legacyMgr.isConnected {
+        if isDirectScreenConnected {
             screenClient.send(command: .scroll(dx: dx, dy: dy))
-            if legacyMgr.isConnected {
-                let scaledDx = dx * HSBRemoteConstants.scrollScale
-                let scaledDy = dy * HSBRemoteConstants.scrollScale
-                legacyMgr.sendPayload([
-                    "action": "mac_scroll",
-                    "dx": scaledDx,
-                    "dy": scaledDy
-                ])
-            }
+        } else if isLegacyScreenConnected {
+            let scaledDx = dx * HSBRemoteConstants.scrollScale
+            let scaledDy = dy * HSBRemoteConstants.scrollScale
+            legacyMgr.sendPayload([
+                "action": "mac_scroll",
+                "dx": scaledDx,
+                "dy": scaledDy
+            ])
         } else if androidClient.isConnected {
             let threshold: CGFloat = 50.0
             androidSwipeAccumX += dx
@@ -264,16 +275,15 @@ public final class RemoteCommandRouter {
             return
         }
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        if screenClient.isConnected || legacyMgr.isConnected {
+        if isDirectScreenConnected {
             screenClient.send(command: .drag(state: state, dx: dx, dy: dy))
-            if legacyMgr.isConnected {
-                legacyMgr.sendPayload([
-                    "action": "mac_drag",
-                    "state": state.stringValue,
-                    "dx": Double(dx),
-                    "dy": Double(dy)
-                ])
-            }
+        } else if isLegacyScreenConnected {
+            legacyMgr.sendPayload([
+                "action": "mac_drag",
+                "state": state.stringValue,
+                "dx": Double(dx),
+                "dy": Double(dy)
+            ])
         }
     }
     
@@ -283,11 +293,10 @@ public final class RemoteCommandRouter {
             return
         }
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        if screenClient.isConnected || legacyMgr.isConnected {
+        if isDirectScreenConnected {
             screenClient.send(command: .zoom(scale: scale))
-            if legacyMgr.isConnected {
-                legacyMgr.sendPayload(["action": "zoom", "scale": Double(scale)])
-            }
+        } else if isLegacyScreenConnected {
+            legacyMgr.sendPayload(["action": "zoom", "scale": Double(scale)])
         }
     }
     
@@ -298,8 +307,7 @@ public final class RemoteCommandRouter {
             return
         }
         if isCurrentTargetMac { return }
-        let legacyMgr = HSBTVOSConnectionManager.shared()
-        if androidClient.isConnected && !screenClient.isConnected && !legacyMgr.isConnected {
+        if androidClient.isConnected && !isAnyScreenConnected {
             androidClient.sendText(text)
             return
         }
@@ -334,8 +342,7 @@ public final class RemoteCommandRouter {
             }
             return
         }
-        let legacyMgr = HSBTVOSConnectionManager.shared()
-        if androidClient.isConnected && (currentMode == .nativeOnly || (!screenClient.isConnected && !legacyMgr.isConnected)) {
+        if androidClient.isConnected && (currentMode == .nativeOnly || !isAnyScreenConnected) {
             androidClient.sendSpecialKey(key)
             return
         }
@@ -412,7 +419,7 @@ public final class RemoteCommandRouter {
             }
             return
         }
-        if HSBTVOSConnectionManager.shared().isConnected && action == .tap {
+        if isLegacyScreenConnected && action == .tap {
             switch key {
             case .home:
                 HSBTVOSConnectionManager.shared().sendSimulateAction(.pageHome)
@@ -434,7 +441,7 @@ public final class RemoteCommandRouter {
         // 若连接着原生 Android TV，直接优先透传原生系统指令（支持完整短按与长按）
         if androidClient.isConnected {
             let shouldUseAndroidNative: Bool = {
-                if currentMode == .nativeOnly || (!screenClient.isConnected && !HSBTVOSConnectionManager.shared().isConnected) {
+                if currentMode == .nativeOnly || !isAnyScreenConnected {
                     return true
                 }
                 // 在双模中，硬件音量、静音、电源始终交由 Android TV 系统底层协议执行
@@ -522,20 +529,19 @@ public final class RemoteCommandRouter {
     // MARK: - Screen Browser Actions
     public func sendPageAction(_ action: PageAction) {
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        // 核心修复：网页导航按钮专门控制大屏糖葫芦浏览器，绝不能转译成 tvOS 的退出 Menu 或主屏 Home
-        if screenClient.isConnected || legacyMgr.isConnected {
+        // 核心修复：严格单发大屏导航命令，绝不同时通过直连与 legacy 发送两次
+        if isDirectScreenConnected {
             screenClient.send(command: .pageAction(action: action))
-            if legacyMgr.isConnected {
-                switch action {
-                case .back:
-                    legacyMgr.sendSimulateAction(.pageBack)
-                case .forward:
-                    legacyMgr.sendSimulateAction(.pageForward)
-                case .reload:
-                    legacyMgr.sendSimulateAction(.pageReload)
-                case .home:
-                    legacyMgr.sendSimulateAction(.pageHome)
-                }
+        } else if isLegacyScreenConnected {
+            switch action {
+            case .back:
+                legacyMgr.sendSimulateAction(.pageBack)
+            case .forward:
+                legacyMgr.sendSimulateAction(.pageForward)
+            case .reload:
+                legacyMgr.sendSimulateAction(.pageReload)
+            case .home:
+                legacyMgr.sendSimulateAction(.pageHome)
             }
         } else if androidClient.isConnected {
             switch action {

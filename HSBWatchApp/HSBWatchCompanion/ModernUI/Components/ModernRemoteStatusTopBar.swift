@@ -23,7 +23,7 @@ struct ModernRemoteStatusTopBar: View {
     }
     
     public var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             // 左侧一体化返回按钮
             Button(action: {
                 lightHaptic.impactOccurred()
@@ -34,9 +34,10 @@ struct ModernRemoteStatusTopBar: View {
                         .font(.system(size: 11, weight: .bold))
                     Text("返回")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
                 }
                 .padding(.vertical, 5)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 8)
                 .background(
                     Capsule()
                         .fill(Color(UIColor.secondarySystemBackground).opacity(0.85))
@@ -44,6 +45,8 @@ struct ModernRemoteStatusTopBar: View {
                 .foregroundColor(.primary)
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("remote_back_button")
+            .accessibilityLabel("返回桌面")
             
             Spacer()
             
@@ -84,10 +87,12 @@ struct ModernRemoteStatusTopBar: View {
                             .frame(width: 6, height: 6)
                         Text(browserStatusText)
                             .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundColor(coordinatorObserver.isHSBBrowserConnected ? .primary : (coordinatorObserver.isHSBBrowserReconnecting ? .orange : .secondary))
                     }
                     .padding(.vertical, 5)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 8)
                     .background(
                         Capsule()
                             .fill(Color(UIColor.secondarySystemBackground).opacity(0.85))
@@ -141,10 +146,12 @@ struct ModernRemoteStatusTopBar: View {
                             .frame(width: 6, height: 6)
                         Text(systemStatusText)
                             .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundColor(coordinatorObserver.isNativeConnected ? .primary : .secondary)
                     }
                     .padding(.vertical, 5)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 8)
                     .background(
                         Capsule()
                             .fill(Color(UIColor.secondarySystemBackground).opacity(0.85))
@@ -171,6 +178,8 @@ struct ModernRemoteStatusTopBar: View {
                     .foregroundColor(.primary)
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("nav_keyboard_button")
+            .accessibilityLabel("打字输入")
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
@@ -200,7 +209,7 @@ struct ModernRemoteStatusTopBar: View {
             return "大屏: \(name)"
         } else if coordinatorObserver.isHSBBrowserReconnecting {
             return "大屏: 连接中..."
-        } else if let nearby = coordinatorObserver.nearbyDiscoveredBrowserTV {
+        } else if coordinatorObserver.nearbyDiscoveredBrowserTV != nil {
             return "大屏: 发现可连"
         } else {
             return "大屏: 未连接"
@@ -214,11 +223,12 @@ struct ModernRemoteStatusTopBar: View {
         if coordinatorObserver.isNativeConnected {
             return .green
         }
-        if coordinatorObserver.isHSBBrowserConnected {
-            return .green.opacity(0.8)
-        }
         switch coordinatorObserver.state {
-        case .ready: return .green
+        case .ready(_, let mode):
+            if mode == .screenOnly && !coordinatorObserver.isNativeConnected {
+                return .gray
+            }
+            return .green
         case .connecting, .pairing: return .orange
         case .scanning: return .tanghuluBrandBlue
         case .failed: return .orange
@@ -235,11 +245,11 @@ struct ModernRemoteStatusTopBar: View {
             let name = (!coordinatorObserver.targetDeviceName.isEmpty && coordinatorObserver.targetDeviceName != "Mac") ? coordinatorObserver.targetDeviceName : "已连接"
             return "系统: \(name)"
         }
-        if coordinatorObserver.isHSBBrowserConnected {
-            return "系统: 协同就绪"
-        }
         switch coordinatorObserver.state {
-        case .ready(let name, _):
+        case .ready(let name, let mode):
+            if mode == .screenOnly && !coordinatorObserver.isNativeConnected {
+                return "系统: 未连接"
+            }
             return "系统: \(name)"
         case .connecting:
             return "系统: 连接中..."

@@ -202,7 +202,11 @@ public final class HSBAppRouter: ObservableObject {
         if host == "pin" {
             let code = query("code") ?? url.lastPathComponent
             if !code.isEmpty {
-                HSBModernRemoteBridge.submitNativePIN(code, completion: nil)
+                if HSBNativePINAlertPresenter.shared.isPresenting {
+                    HSBNativePINAlertPresenter.shared.submitPINDirectly(code)
+                } else {
+                    HSBModernRemoteBridge.submitNativePIN(code, completion: nil)
+                }
             }
             return
         }
@@ -237,21 +241,24 @@ public final class HSBAppRouter: ObservableObject {
         
         if host == "key" {
             if let keyName = query("name"), !keyName.isEmpty {
-                HSBModernRemoteBridge.sendCommandNamed(keyName)
                 let legacyMgr = HSBTVOSConnectionManager.shared()
-                switch keyName.lowercased() {
-                case "right": legacyMgr.sendSimulateAction(.right)
-                case "left": legacyMgr.sendSimulateAction(.left)
-                case "up": legacyMgr.sendSimulateAction(.up)
-                case "down": legacyMgr.sendSimulateAction(.down)
-                case "select", "enter", "ok": legacyMgr.sendSimulateAction(.select)
-                case "menu", "back": legacyMgr.sendSimulateAction(.menu)
-                case "play", "pause", "playpause": legacyMgr.sendSimulateAction(.play)
-                case "forward", "seek_forward": legacyMgr.sendSimulateAction(.seekForward)
-                case "backward", "seek_backward": legacyMgr.sendSimulateAction(.seekBackward)
-                case "volume_up": legacyMgr.sendSimulateAction(.volumeUp)
-                case "volume_down": legacyMgr.sendSimulateAction(.volumeDown)
-                default: break
+                if DualModeRemoteCoordinator.shared.isActiveTargetScreenConnected && legacyMgr.isConnected {
+                    switch keyName.lowercased() {
+                    case "right": legacyMgr.sendSimulateAction(.right)
+                    case "left": legacyMgr.sendSimulateAction(.left)
+                    case "up": legacyMgr.sendSimulateAction(.up)
+                    case "down": legacyMgr.sendSimulateAction(.down)
+                    case "select", "enter", "ok": legacyMgr.sendSimulateAction(.select)
+                    case "menu", "back": legacyMgr.sendSimulateAction(.menu)
+                    case "play", "pause", "playpause": legacyMgr.sendSimulateAction(.play)
+                    case "forward", "seek_forward": legacyMgr.sendSimulateAction(.seekForward)
+                    case "backward", "seek_backward": legacyMgr.sendSimulateAction(.seekBackward)
+                    case "volume_up": legacyMgr.sendSimulateAction(.volumeUp)
+                    case "volume_down": legacyMgr.sendSimulateAction(.volumeDown)
+                    default: HSBModernRemoteBridge.sendCommandNamed(keyName)
+                    }
+                } else {
+                    HSBModernRemoteBridge.sendCommandNamed(keyName)
                 }
             }
             return
@@ -326,23 +333,30 @@ public final class HSBAppRouter: ObservableObject {
         
         if host == "pdf" {
             let cmd = (query("action") ?? query("cmd") ?? "").lowercased()
+            let drawType = query("type") ?? HSBRemoteDrawTypeBegan
             let x = Double(query("x") ?? "0.5") ?? 0.5
             let y = Double(query("y") ?? "0.5") ?? 0.5
-            let color = query("color") ?? "#FF3B30"
+            let color = query("color") ?? HSBRemoteDrawColorRed
             let width = Double(query("width") ?? "4.0") ?? 4.0
             let legacyMgr = HSBTVOSConnectionManager.shared()
             
             switch cmd {
             case "next", "page_down":
-                HSBModernRemoteBridge.sendCommandNamed("right")
-                legacyMgr.sendSimulateAction(.right)
+                if legacyMgr.isConnected {
+                    legacyMgr.sendSimulateAction(.right)
+                } else {
+                    HSBModernRemoteBridge.sendCommandNamed("right")
+                }
             case "prev", "page_up":
-                HSBModernRemoteBridge.sendCommandNamed("left")
-                legacyMgr.sendSimulateAction(.left)
+                if legacyMgr.isConnected {
+                    legacyMgr.sendSimulateAction(.left)
+                } else {
+                    HSBModernRemoteBridge.sendCommandNamed("left")
+                }
             case "draw":
                 legacyMgr.sendPayload([
                     HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.pdfDraw,
-                    HSBRemotePayloadKeyType: "point",
+                    HSBRemotePayloadKeyType: drawType,
                     HSBRemotePayloadKeyX: x,
                     HSBRemotePayloadKeyY: y,
                     HSBRemotePayloadKeyColor: color,

@@ -7,10 +7,11 @@ import SwiftUI
 import UIKit
 
 public struct ModernPDFControlView: View {
+    public var isConnected: Bool = true
     public var isWideDuo: Bool = false
     public var onPageChange: ((_ isNext: Bool) -> Void)?
     public var onJumpPage: ((_ isFirst: Bool) -> Void)?
-    public var onDrawAction: ((_ type: String, _ point: CGPoint, _ color: String, _ width: CGFloat) -> Void)?
+    public var onDrawAction: ((_ type: String, _ point: CGPoint, _ color: String, _ width: CGFloat, _ isLaser: Bool) -> Void)?
     public var onClear: (() -> Void)?
     public var onUndo: (() -> Void)?
     
@@ -18,6 +19,7 @@ public struct ModernPDFControlView: View {
     @State private var selectedWidth: CGFloat = 4.0
     @State private var isEraserActive: Bool = false
     @State private var isLaserPointerActive: Bool = true
+    @State private var hasSentStrokeBegan: Bool = false
     @State private var completedStrokes: [(points: [CGPoint], color: Color, width: CGFloat)] = []
     @State private var currentStrokePoints: [CGPoint] = []
     @State private var livePointerPoint: CGPoint? = nil
@@ -37,13 +39,15 @@ public struct ModernPDFControlView: View {
     ]
     
     public init(
+        isConnected: Bool = true,
         isWideDuo: Bool = false,
         onPageChange: ((_ isNext: Bool) -> Void)? = nil,
         onJumpPage: ((_ isFirst: Bool) -> Void)? = nil,
-        onDrawAction: ((_ type: String, _ point: CGPoint, _ color: String, _ width: CGFloat) -> Void)? = nil,
+        onDrawAction: ((_ type: String, _ point: CGPoint, _ color: String, _ width: CGFloat, _ isLaser: Bool) -> Void)? = nil,
         onClear: (() -> Void)? = nil,
         onUndo: (() -> Void)? = nil
     ) {
+        self.isConnected = isConnected
         self.isWideDuo = isWideDuo
         self.onPageChange = onPageChange
         self.onJumpPage = onJumpPage
@@ -147,6 +151,12 @@ public struct ModernPDFControlView: View {
                     Text("屏幕激光笔与涂鸦板")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.secondary)
+                    Text(isConnected ? "大屏已直连" : "画板待连大屏")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(isConnected ? DuoPalette.readyGreen : DuoPalette.warmOrange)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background((isConnected ? DuoPalette.readyGreen : DuoPalette.warmOrange).opacity(0.14), in: Capsule())
                     Spacer()
                     
                     // 颜色选择圆点
@@ -444,18 +454,29 @@ public struct ModernPDFControlView: View {
                         let normPt = CGPoint(x: nx, y: ny)
                         currentStrokePoints.append(normPt)
                         livePointerPoint = normPt
-                        onDrawAction?(HSBRemoteDrawTypeMoved, normPt, selectedColorKey, selectedWidth)
+                        let drawType: String
+                        if !hasSentStrokeBegan {
+                            hasSentStrokeBegan = true
+                            drawType = HSBRemoteDrawTypeBegan
+                        } else {
+                            drawType = HSBRemoteDrawTypeMoved
+                        }
+                        onDrawAction?(drawType, normPt, selectedColorKey, selectedWidth, isLaserPointerActive)
                     }
                     .onEnded { value in
                         let nx = max(0, min(1, value.location.x / max(1, geo.size.width)))
                         let ny = max(0, min(1, value.location.y / max(1, geo.size.height)))
                         let normPt = CGPoint(x: nx, y: ny)
+                        if !hasSentStrokeBegan {
+                            onDrawAction?(HSBRemoteDrawTypeBegan, normPt, selectedColorKey, selectedWidth, isLaserPointerActive)
+                        }
+                        hasSentStrokeBegan = false
                         if !currentStrokePoints.isEmpty {
                             completedStrokes.append((points: currentStrokePoints, color: activeStrokeColor, width: selectedWidth))
                             currentStrokePoints.removeAll()
                         }
                         livePointerPoint = nil
-                        onDrawAction?(HSBRemoteDrawTypeEnded, normPt, selectedColorKey, selectedWidth)
+                        onDrawAction?(HSBRemoteDrawTypeEnded, normPt, selectedColorKey, selectedWidth, isLaserPointerActive)
                     }
             )
         }

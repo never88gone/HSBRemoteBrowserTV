@@ -26,6 +26,7 @@ public final class AndroidTVNativeClient: NSObject {
     private let networkQueue = DispatchQueue(label: "com.tanghulu.androidtv.remote", qos: .userInitiated)
     
     public private(set) var isConnected: Bool = false
+    public private(set) var isConnecting: Bool = false
     public private(set) var isPairing: Bool = false
     public private(set) var isTVOn: Bool = true
     public private(set) var currentDeviceName: String?
@@ -82,6 +83,10 @@ public final class AndroidTVNativeClient: NSObject {
             NSLog("[AndroidTV_CONNECT] Pairing already in progress for %@", deviceName)
             return
         }
+        if isConnecting && currentHost == host && currentControlPort == controlPort {
+            NSLog("[AndroidTV_CONNECT] Already connecting to %@ at %@:%d", deviceName, host, controlPort)
+            return
+        }
         
         cleanupConnectionState(userInitiated: false)
         
@@ -89,6 +94,7 @@ public final class AndroidTVNativeClient: NSObject {
         currentHost = host
         currentDeviceName = deviceName
         currentControlPort = controlPort
+        isConnecting = true
         connectionEpoch &+= 1
         let epoch = connectionEpoch
         
@@ -139,6 +145,7 @@ public final class AndroidTVNativeClient: NSObject {
         
         receiveBuffer.removeAll(keepingCapacity: false)
         isConnected = false
+        isConnecting = false
         isPairing = false
         didReceiveRemoteStart = false
         pendingPINCompletion = nil
@@ -169,6 +176,7 @@ public final class AndroidTVNativeClient: NSObject {
             Task { @MainActor [weak self] in
                 guard let self = self, epoch == self.connectionEpoch else { return }
                 self.pairingSession = nil
+                self.isConnecting = false
                 self.isPairing = false
                 self.pendingPINCompletion = nil
                 
@@ -409,6 +417,7 @@ public final class AndroidTVNativeClient: NSObject {
                 connectTimeoutItem?.cancel()
                 connectTimeoutItem = nil
                 isConnected = true
+                isConnecting = false
                 lastServerActivity = Date()
                 startIdleWatchdog(host: host, deviceName: deviceName, port: port, epoch: epoch)
                 NSLog("[AndroidTV_CONNECT] Server remote_start(started=%d) — Android TV READY!", started ? 1 : 0)
@@ -467,6 +476,7 @@ public final class AndroidTVNativeClient: NSObject {
         
         let wasConnected = isConnected
         isConnected = false
+        isConnecting = false
         
         if userInitiatedDisconnect {
             delegate?.androidClient(self, didChangeState: .disconnected)

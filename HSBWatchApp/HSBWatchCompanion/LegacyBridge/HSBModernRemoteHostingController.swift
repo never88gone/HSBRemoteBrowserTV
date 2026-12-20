@@ -171,14 +171,8 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
         timeout: TimeInterval = 15.0,
         completion: ((Bool, String?) -> Void)? = nil
     ) {
-        // 1. 如果原生通道已连通当前设备，直接主线程完成
-        let isDesktopConnected = DualModeRemoteCoordinator.shared.desktopClient.isConnected &&
-                                 DualModeRemoteCoordinator.shared.desktopClient.currentHost == device.host
-        let isAppleConnected = DualModeRemoteCoordinator.shared.nativeClient.isConnected &&
-                               DualModeRemoteCoordinator.shared.nativeClient.currentHost == device.host
-        let isAndroidConnected = DualModeRemoteCoordinator.shared.androidClient.isConnected &&
-                                 DualModeRemoteCoordinator.shared.androidClient.currentHost == device.host
-        if isDesktopConnected || isAppleConnected || isAndroidConnected {
+        // 1. 如果已连通当前目标设备（严格按设备类型和 host 校验），直接主线程完成
+        if DualModeRemoteCoordinator.shared.isConnected(to: device) {
             DispatchQueue.main.async {
                 completion?(true, nil)
             }
@@ -213,7 +207,7 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
         if device.isAndroidTV && !device.isNativeAndroidTV {
             DualModeRemoteCoordinator.shared.setCurrentTarget(device: device)
             let targetPort = device.port > 0 ? Int(device.port) : Int(HSBRemoteConstants.screenDefaultPort)
-            let screenEndpoint = nw_endpoint_create_host(device.host, "\(targetPort)")
+            let screenEndpoint = device.rawEndpoint ?? nw_endpoint_create_host(device.host, "\(targetPort)")
             HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name)
             
             var hasCompleted = false
@@ -241,7 +235,7 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
                 }
             }
             
-            if HSBTVOSConnectionManager.shared().isConnected {
+            if DualModeRemoteCoordinator.shared.isConnected(to: device) {
                 finish(true, nil)
                 return
             }
@@ -251,13 +245,13 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
                 object: nil,
                 queue: .main
             ) { _ in
-                if HSBTVOSConnectionManager.shared().isConnected {
+                if DualModeRemoteCoordinator.shared.isConnected(to: device) {
                     finish(true, nil)
                 }
             }
             
             let item = DispatchWorkItem {
-                if HSBTVOSConnectionManager.shared().isConnected {
+                if DualModeRemoteCoordinator.shared.isConnected(to: device) {
                     finish(true, nil)
                 } else {
                     finish(false, "连接 Android TV 失败：未能与目标建立握手，请检查网络设置。")
@@ -295,16 +289,24 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             }
         }
         
+        let isTargetReady: () -> Bool = {
+            let coord = DualModeRemoteCoordinator.shared
+            if coord.isConnected(to: device) {
+                return true
+            }
+            if !device.isDesktopHost && !device.isMacDevice && device.isBrowserApp {
+                return coord.isActiveTargetScreenConnected
+            }
+            return false
+        }
+        
         let startPairingTimeout = {
             guard !isPairingPhase else { return }
             isPairingPhase = true
             Log.companion.report("Bridge: Native pairing initiated, extending timeout to 90s for user PIN entry")
             timeoutWorkItem?.cancel()
             let pairingItem = DispatchWorkItem {
-                let connected = DualModeRemoteCoordinator.shared.isAnyNativeConnected ||
-                                HSBTVOSConnectionManager.shared().isConnected ||
-                                DualModeRemoteCoordinator.shared.screenClient.isConnected
-                if connected {
+                if isTargetReady() {
                     finish(true, nil)
                 } else {
                     finish(false, "配对超时：未在规定时间内输入电视屏幕上的配对码。")
@@ -314,19 +316,19 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             DispatchQueue.main.asyncAfter(deadline: .now() + 90.0, execute: pairingItem)
         }
         
-        // 2. 监听大屏握手成功通知
+        // 2. 监听大屏握手成功通知（仅在非桌面端且匹配当前设备时生效）
         let token1 = NotificationCenter.default.addObserver(
             forName: .HSBTVOSConnectionState,
             object: nil,
             queue: .main
         ) { _ in
-            if HSBTVOSConnectionManager.shared().isConnected {
+            if !device.isDesktopHost && !device.isMacDevice && DualModeRemoteCoordinator.shared.isActiveTargetScreenConnected {
                 finish(true, nil)
             }
         }
         observerTokens.append(token1)
         
-        // 3. 监听原生状态变迁通知 (Apple TV & 原生 Android TV)
+        // 3. 监听原生状态变迁通知 (Desktop / Apple TV / 原生 Android TV)
         let token2 = NotificationCenter.default.addObserver(
             forName: Notification.Name("HSBConnectionStateDidChangeNotification"),
             object: nil,
@@ -335,11 +337,13 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             if let state = note.userInfo?["state"] as? HSBConnectionState {
                 switch state {
                 case .ready:
-                    finish(true, nil)
+                    if isTargetReady() {
+                        finish(true, nil)
+                    }
                 case .pairing:
                     startPairingTimeout()
                 case .failed(let err):
-                    if !HSBTVOSConnectionManager.shared().isConnected && !DualModeRemoteCoordinator.shared.isAnyNativeConnected {
+                    if !isTargetReady() {
                         finish(false, "连接失败: \(err)")
                     }
                 default:
@@ -366,10 +370,7 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
                 return
             }
             
-            let connected = DualModeRemoteCoordinator.shared.isAnyNativeConnected ||
-                            HSBTVOSConnectionManager.shared().isConnected ||
-                            DualModeRemoteCoordinator.shared.screenClient.isConnected
-            if connected {
+            if isTargetReady() {
                 finish(true, nil)
             } else {
                 finish(false, "连接超时：未能连接至 \(device.name)。\n请确认电视已开机亮屏，并在同一 Wi-Fi 网络。")
@@ -487,10 +488,20 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
     }
     
     @objc @MainActor public static func isUnifiedConnected() -> Bool {
-        return (DualModeRemoteCoordinator.shared.isCurrentTargetMac && MacMediaCommandDispatcher.isConnectedToTarget(deviceName: DualModeRemoteCoordinator.shared.currentTargetDeviceName)) ||
-               DualModeRemoteCoordinator.shared.isAnyNativeConnected ||
-               HSBTVOSConnectionManager.shared().isConnected ||
-               DualModeRemoteCoordinator.shared.screenClient.isConnected
+        let coord = DualModeRemoteCoordinator.shared
+        if coord.isCurrentTargetDesktopHost {
+            return coord.desktopClient.isConnected
+        }
+        if coord.isCurrentTargetMac {
+            return MacMediaCommandDispatcher.isConnectedToTarget(deviceName: coord.currentTargetDeviceName)
+        }
+        if coord.isCurrentTargetNativeAndroidTV {
+            return coord.androidClient.isConnected || coord.isActiveTargetScreenConnected
+        }
+        if coord.isCurrentTargetAndroidTV {
+            return coord.isActiveTargetScreenConnected
+        }
+        return coord.nativeClient.isConnected || coord.isActiveTargetScreenConnected
     }
     
     @objc @MainActor public static func disconnectUnified() {

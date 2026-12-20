@@ -72,6 +72,8 @@ final class ModernIPTVViewModel: ObservableObject {
         currentName = channel.name
         isPlaying = true
         wantsPlayback = true
+        playbackState = "buffering"
+        currentIsFavorite = channel.isFavorite || favorites.contains(where: { $0.id == channel.id })
         onPlayChannel?(channel.name, channel.id)
     }
 
@@ -80,6 +82,14 @@ final class ModernIPTVViewModel: ObservableObject {
         let number = inputDigits
         inputDigits = ""
         haptic.impactOccurred()
+        if let matched = channels.first(where: { $0.number == Int(number) }) {
+            currentId = matched.id
+            currentName = matched.name
+            currentIsFavorite = matched.isFavorite || favorites.contains(where: { $0.id == matched.id })
+        }
+        isPlaying = true
+        wantsPlayback = true
+        playbackState = "buffering"
         onPlayChannel?(number, number)
     }
 
@@ -97,6 +107,13 @@ final class ModernIPTVViewModel: ObservableObject {
         isLoading = true
         catalogError = nil
         onRequestCatalog?(searchText.trimmingCharacters(in: .whitespacesAndNewlines), selectedGroup, offset, pageSize, selectedSource, requestId)
+    }
+
+    func retryPendingCatalogIfNeeded(isConnected: Bool, onRequestCatalog: ((String, String, Int, Int, String, String) -> Void)?, expectedRequestId: String) {
+        guard isConnected,
+              pendingRequestId == expectedRequestId,
+              isLoading else { return }
+        onRequestCatalog?(searchText.trimmingCharacters(in: .whitespacesAndNewlines), selectedGroup, requestedOffset, pageSize, selectedSource, expectedRequestId)
     }
 
     func receiveCatalog(isConnected: Bool, info: [AnyHashable: Any]?) {
@@ -133,9 +150,14 @@ final class ModernIPTVViewModel: ObservableObject {
         guard isConnected, let info else { return }
         if let sessionID = info["playbackSessionID"] as? String,
            let sequence = (info["playbackSequence"] as? NSNumber)?.int64Value {
-            guard sequence > lastPlaybackSequence else { return }
-            playbackSessionID = sessionID
-            lastPlaybackSequence = sequence
+            if sessionID != playbackSessionID {
+                playbackSessionID = sessionID
+                lastPlaybackSequence = sequence
+            } else if sequence > lastPlaybackSequence {
+                lastPlaybackSequence = sequence
+            } else {
+                return
+            }
         } else if playbackSessionID != nil {
             return
         }
@@ -172,7 +194,12 @@ final class ModernIPTVViewModel: ObservableObject {
             return (name, epgURL)
         })
         let remoteSelected = info["selected"] as? String ?? ""
-        if sourceNames.contains(remoteSelected) {
+        if sourceNames.isEmpty {
+            selectedSource = ""
+            channels = []
+            groups = []
+            total = 0
+        } else if sourceNames.contains(remoteSelected) {
             selectedSource = remoteSelected
         } else if !sourceNames.contains(selectedSource) {
             selectedSource = sourceNames.first ?? ""
@@ -213,7 +240,7 @@ final class ModernIPTVViewModel: ObservableObject {
     }
 
     func submitEPGBinding(_ request: IPTVEPGBindingRequest, onEPGBindingRequest: ((IPTVEPGBindingRequest) -> Void)?) {
-        epgCandidateRequestID = UUID().uuidString
+        epgBindingRequestID = request.requestID
         onEPGBindingRequest?(request)
         epgBindingMessage = "正在保存匹配设置…"
     }

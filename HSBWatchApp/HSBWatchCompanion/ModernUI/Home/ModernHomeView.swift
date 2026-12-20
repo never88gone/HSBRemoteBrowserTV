@@ -308,7 +308,7 @@ public struct ModernHomeView: View {
     }
     
     private func deviceRow(_ device: HSBDiscoveredAppleTV) -> some View {
-        let isConnecting = viewModel.connectingDeviceHost == device.host
+        let isConnecting = (viewModel.connectingDeviceId == device.id) || (viewModel.connectingDeviceId == nil && viewModel.connectingDeviceHost == device.host)
         return Button {
             viewModel.connect(to: device)
         } label: {

@@ -392,15 +392,12 @@ final class HSBWatchCompanionUITests: XCTestCase {
     // =========================================================================
     // MARK: - HSBTV7 物理 Apple TV 4K 硬件设备端到端自动化测试套件
     // =========================================================================
-    /// 使用物理真机 (hu的iPhone SE) 操作物理 Apple TV (HSBTV7) 进行全链路全功能交互验证
+    /// 使用物理真机 (赵享风的iPhone) 操作物理 Apple TV (HSBTV7) 进行全链路全功能交互验证
     func testHSBTV7RemoteControlEndToEnd() throws {
-        let app = XCUIApplication()
-        app.activate()
+        let app = launchToCleanHome()
 
-        // 等待 App 启动、初始转场与 Bonjour 设备发现就绪 (3.5 秒)
-        Thread.sleep(forTimeInterval: 3.5)
-        
-        // 若有先前残留的系统弹窗，平稳点击取消返回首页
+        // 若有先前残留的系统弹窗，平稳点击取消或允许
+        dismissSpringBoardAlertsIfAny()
         let oldAlert = app.alerts.firstMatch
         if oldAlert.exists {
             let cancel = oldAlert.buttons["取消"]
@@ -424,14 +421,15 @@ final class HSBWatchCompanionUITests: XCTestCase {
         var hasSwipedRefresh = false
         
         while Date().timeIntervalSince(startTime) < maxWaitSeconds {
+            dismissSpringBoardAlertsIfAny()
+            let directButton = app.buttons.matching(tvPredicate).firstMatch
+            if directButton.exists {
+                targetElement = directButton
+                break
+            }
             let directCell = app.cells.matching(tvPredicate).firstMatch
             if directCell.exists {
                 targetElement = directCell
-                break
-            }
-            let containingCell = app.cells.containing(tvPredicate).firstMatch
-            if containingCell.exists {
-                targetElement = containingCell
                 break
             }
             let staticText = app.staticTexts.matching(tvPredicate).firstMatch
@@ -447,8 +445,13 @@ final class HSBWatchCompanionUITests: XCTestCase {
             
             if Date().timeIntervalSince(startTime) > 6.0 && !hasSwipedRefresh {
                 hasSwipedRefresh = true
-                NSLog("[XCUITest HSBTV7] 尝试下拉刷新设备发现列表...")
-                app.swipeDown()
+                NSLog("[XCUITest HSBTV7] 尝试点击重新扫描或下拉刷新设备发现列表...")
+                let rescanBtn = app.buttons["重新扫描设备"]
+                if rescanBtn.exists && rescanBtn.isHittable {
+                    rescanBtn.tap()
+                } else {
+                    app.swipeDown()
+                }
                 Thread.sleep(forTimeInterval: 1.0)
             } else {
                 Thread.sleep(forTimeInterval: 0.6)
@@ -464,6 +467,20 @@ final class HSBWatchCompanionUITests: XCTestCase {
         if !element.isHittable {
             app.swipeUp()
             Thread.sleep(forTimeInterval: 0.5)
+        }
+
+        // 校验发现列表中不包含 Mac 的误标型号 (AppleTV14,1) 或假占位 IP
+        let discoveredRowQuery = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home_device_row_'"))
+        let rowCount = discoveredRowQuery.count
+        NSLog("[XCUITest HSBTV7] 当前共发现 %d 台设备:", rowCount)
+        for i in 0..<rowCount {
+            let row = discoveredRowQuery.element(boundBy: i)
+            let rowLabel = row.label
+            NSLog("[XCUITest HSBTV7]   设备[%d] id=%@ label=%@", i, row.identifier, rowLabel)
+            if rowLabel.contains("macOS") {
+                XCTAssertFalse(rowLabel.contains("AppleTV"), "❌ Mac 设备不应再误显示为 AppleTV 型号: \(rowLabel)")
+            }
+            XCTAssertFalse(rowLabel.contains("10.0.2.15"), "❌ 发现列表不应出现模拟器占位 IP 10.0.2.15: \(rowLabel)")
         }
 
         captureStepScreenshot("02_HSBTV7_Discovered_Card")
@@ -507,46 +524,8 @@ final class HSBWatchCompanionUITests: XCTestCase {
                     NSLog("[XCUITest HSBTV7] ⚠️ 发现电视安全配对 PIN 码弹窗，正在通过 OCR 与自动化通道输入...")
                 }
                 
-                // 多级获取大屏 PIN 码:
-                // 级别 1 (最高优先级): 系统级剪贴板直读 (宿主通过 devicectl device pasteboard copy 硬件隧道直写，0ms、0网络权限依赖)
-                var fetchedPin: String?
-                if let pb = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   pb.count == 4, pb.allSatisfy({ $0.isNumber }) {
-                    fetchedPin = pb
-                    NSLog("[XCUITest HSBTV7] 🎯 成功从系统剪贴板获取电视 PIN 码: [%@]", pb)
-                }
-                
-                // 级别 2: 网络通道探测兜底 (USB 硬件隧道 + 局域网 Wi-Fi)
-                if fetchedPin == nil {
-                    let candidateEndpoints = [
-                        "http://169.254.53.131:49888/control?action=get_tv_pin",
-                        "http://192.168.1.27:49888/control?action=get_tv_pin",
-                        "http://192.168.1.108:49888/control?action=get_tv_pin"
-                    ]
-                    for ep in candidateEndpoints {
-                        if let url = URL(string: ep) {
-                            var req = URLRequest(url: url)
-                            req.timeoutInterval = 0.5
-                            let sem = DispatchSemaphore(value: 0)
-                            let task = URLSession.shared.dataTask(with: req) { data, _, _ in
-                                if let d = data,
-                                   let json = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-                                   let pin = json["pin"] as? String, pin.count == 4 {
-                                    fetchedPin = pin
-                                }
-                                sem.signal()
-                            }
-                            task.resume()
-                            _ = sem.wait(timeout: .now() + 0.6)
-                            if fetchedPin != nil {
-                                NSLog("[XCUITest HSBTV7] 🎯 成功从宿主通道 (%@) 获取电视 PIN 码: [%@]", ep, fetchedPin!)
-                                break
-                            }
-                        }
-                    }
-                }
-                
-                if let pin = fetchedPin {
+                // 如果宿主机已通过深度链接 (hsbremote://pin?code=XXXX) 自动填入并提交 PIN，此处仅短暂轮询等待弹窗自动消失并进入遥控台
+                if let pin = ProcessInfo.processInfo.environment["HSB_TV_PIN"], !pin.isEmpty {
                     let tf = pinAlert.textFields.firstMatch
                     if tf.exists {
                         tf.tap()
@@ -555,17 +534,16 @@ final class HSBWatchCompanionUITests: XCTestCase {
                         let pairBtn = pinAlert.buttons["配对连接"]
                         if pairBtn.exists && pairBtn.isHittable {
                             pairBtn.tap()
-                            NSLog("[XCUITest HSBTV7] ✅ 已自动在输入框填入 PIN 码 [%@] 并点击'配对连接'", pin)
-                            UIPasteboard.general.string = ""
+                            NSLog("[XCUITest HSBTV7] ✅ 已自动在输入框填入环境 PIN 码 [%@] 并点击'配对连接'", pin)
                             Thread.sleep(forTimeInterval: 1.0)
                         }
                     }
                 } else {
-                    // 若文本框已有 4 位数字（外部通道注入），直接点击配对
+                    // 若文本框已有 4 位数字（外部通道注入），直接点击配对；否则等待外部 deep-link submitPINDirectly 自动关闭弹窗
                     let tf = pinAlert.textFields.firstMatch
                     if tf.exists {
                         let val = (tf.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        if val.count == 4 {
+                        if val.count == 4 && val.allSatisfy({ $0.isNumber }) {
                             let pairBtn = pinAlert.buttons["配对连接"]
                             if pairBtn.exists && pairBtn.isHittable {
                                 pairBtn.tap()
@@ -593,6 +571,19 @@ final class HSBWatchCompanionUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         captureStepScreenshot("03_HSBTV7_Entered_Remote_Panel")
         NSLog("[XCUITest HSBTV7] ✅ 成功进入 HSBTV7 专属遥控界面，微操控制组件全部就绪！")
+
+        // 校验顶部系统与大屏连接状态胶囊准确，杜绝「协同就绪」误导状态
+        XCTAssertFalse(app.buttons["系统: 协同就绪"].exists, "❌ 系统原生通道未连接时不应显示大屏伪造的 '系统: 协同就绪'")
+        let sysStatusBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '系统:'")).firstMatch
+        let screenStatusBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '大屏:'")).firstMatch
+        NSLog("[XCUITest HSBTV7] 状态栏诊断 -> sys='%@', screen='%@'",
+              sysStatusBtn.exists ? sysStatusBtn.label : "N/A",
+              screenStatusBtn.exists ? screenStatusBtn.label : "N/A")
+        if sysStatusBtn.exists {
+            let sysLabel = sysStatusBtn.label
+            XCTAssertTrue(sysLabel.contains("HSBTV7") || sysLabel.contains("连接中") || sysLabel.contains("未连接"),
+                          "系统状态文案异常: \(sysLabel)")
+        }
 
         let window = app.windows.firstMatch
 
@@ -770,22 +761,62 @@ final class HSBWatchCompanionUITests: XCTestCase {
         }
 
         // ---------------------------------------------------------------------
+        // 步骤 7B: 切换至 IPTV 与 演讲(PDF) Tab，确认交互组件就绪且跳转首尾页不误退页面
+        // ---------------------------------------------------------------------
+        let iptvTabBtn = app.buttons["IPTV"]
+        if iptvTabBtn.waitForExistence(timeout: 2.0) && iptvTabBtn.isHittable {
+            iptvTabBtn.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            XCTAssertTrue(app.buttons["管理频道源与节目单"].waitForExistence(timeout: 3.0), "❌ IPTV Tab 未加载频道源管理按钮")
+            NSLog("[XCUITest HSBTV7] ✅ IPTV 控制台组件校验通过")
+        }
+
+        let pdfTabBtn = app.buttons["演讲"]
+        if pdfTabBtn.waitForExistence(timeout: 2.0) && pdfTabBtn.isHittable {
+            pdfTabBtn.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            let nextPdfBtn = app.buttons["下一页"]
+            let prevPdfBtn = app.buttons["上一页"]
+            let jumpFirstBtn = app.buttons["跳转首页"]
+            let jumpLastBtn = app.buttons["跳转尾页"]
+            XCTAssertTrue(nextPdfBtn.waitForExistence(timeout: 3.0) && prevPdfBtn.exists, "❌ PDF 演讲 Tab 上/下一页按钮缺失")
+            if nextPdfBtn.isHittable { nextPdfBtn.tap() }
+            if prevPdfBtn.isHittable { prevPdfBtn.tap() }
+            if jumpFirstBtn.exists && jumpFirstBtn.isHittable { jumpFirstBtn.tap() }
+            if jumpLastBtn.exists && jumpLastBtn.isHittable { jumpLastBtn.tap() }
+            Thread.sleep(forTimeInterval: 0.4)
+            // 严密断言：点击「跳转首页/跳转尾页」后依然留在遥控页（绝不误发系统 Home/Menu 退出）
+            XCTAssertTrue(app.buttons["下一页"].exists && app.buttons["remote_back_button"].exists,
+                          "❌ 点击 PDF 跳转首尾页后不应退出遥控页")
+            NSLog("[XCUITest HSBTV7] ✅ PDF 演讲控制台翻页、跳转首尾页及画板状态校验通过")
+
+            let systemTabRestore = app.buttons["系统"]
+            if systemTabRestore.waitForExistence(timeout: 2.0) && systemTabRestore.isHittable {
+                systemTabRestore.tap()
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+        }
+
+        // ---------------------------------------------------------------------
         // 步骤 8: 验证文本同步与打字输入功能 (向 HSBTV7 发送文本)
         // ---------------------------------------------------------------------
         NSLog("[XCUITest HSBTV7] 步骤 8: 唤起键盘输入抽屉并向 HSBTV7 发送文本...")
-        // 导航栏右上角的键盘图标按键
+        // 顶部状态栏右侧的键盘图标按键
+        let keyboardBtn = app.buttons["nav_keyboard_button"]
+        let altKeyboardBtn = app.buttons["打字输入"]
         let navBars = app.navigationBars
-        let keyboardBtn = navBars.buttons["nav_keyboard_button"]
-        let rightBarBtn = navBars.buttons["打字输入"]
         
         if keyboardBtn.waitForExistence(timeout: 2.0) && keyboardBtn.isHittable {
             keyboardBtn.tap()
+            NSLog("[XCUITest HSBTV7] ✅ 点击顶部键盘按键 nav_keyboard_button 成功")
+        } else if altKeyboardBtn.waitForExistence(timeout: 1.5) && altKeyboardBtn.isHittable {
+            altKeyboardBtn.tap()
+            NSLog("[XCUITest HSBTV7] ✅ 点击 打字输入 按键唤起输入抽屉")
+        } else if navBars.buttons["nav_keyboard_button"].exists {
+            navBars.buttons["nav_keyboard_button"].tap()
             NSLog("[XCUITest HSBTV7] ✅ 点击导航栏键盘按键成功")
-        } else if rightBarBtn.waitForExistence(timeout: 1.5) && rightBarBtn.isHittable {
-            rightBarBtn.tap()
-            NSLog("[XCUITest HSBTV7] ✅ 点击导航栏打字输入按键唤起输入抽屉")
         } else {
-            XCTFail("❌ 未找到导航栏键盘按键 (nav_keyboard_button)，已避免误点扫码按钮")
+            XCTFail("❌ 未找到键盘按键 (nav_keyboard_button)，已避免误点其它控件")
         }
         Thread.sleep(forTimeInterval: 0.5)
 
@@ -801,29 +832,40 @@ final class HSBWatchCompanionUITests: XCTestCase {
             NSLog("[XCUITest HSBTV7] ✅ 在首个输入框键入 'HSBTV7 Apple TV Test' 并提交")
         }
 
-        let sendBtn = app.buttons["发送文本"]
+        let sendBtn = app.buttons["send_text_button"]
+        let sendByLabel = app.buttons["发送文本"]
         if sendBtn.waitForExistence(timeout: 1.5) && sendBtn.isHittable {
             sendBtn.tap()
+            NSLog("[XCUITest HSBTV7] ✅ 点击'发送文本'按键 (send_text_button) 完成文本分发")
+        } else if sendByLabel.waitForExistence(timeout: 1.0) && sendByLabel.isHittable {
+            sendByLabel.tap()
             NSLog("[XCUITest HSBTV7] ✅ 点击'发送文本'按键完成文本分发")
         }
         Thread.sleep(forTimeInterval: 0.6)
         captureStepScreenshot("09_HSBTV7_TextInput_Done")
 
+        // 关闭键盘抽屉避免遮挡顶部返回按键
+        let closeKeyboardBtn = app.buttons["关闭输入"]
+        if closeKeyboardBtn.exists && closeKeyboardBtn.isHittable {
+            closeKeyboardBtn.tap()
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+
         // ---------------------------------------------------------------------
         // 步骤 9: 点击返回/退出，双向严格验证安全平稳退回首页 (绝不闪退)
         // ---------------------------------------------------------------------
         NSLog("[XCUITest HSBTV7] 步骤 9: 验证安全平稳退出链路...")
-        let backNavBtn = navBars.buttons.element(boundBy: 0)
+        let remoteBackBtn = app.buttons["remote_back_button"]
         let backByTitle = navBars.buttons["糖葫芦遥控器"]
 
-        if backByTitle.waitForExistence(timeout: 2.0) && backByTitle.isHittable {
+        if remoteBackBtn.waitForExistence(timeout: 2.0) && remoteBackBtn.isHittable {
+            remoteBackBtn.tap()
+            NSLog("[XCUITest HSBTV7] ✅ 点击顶部状态栏 remote_back_button 返回按键")
+        } else if backByTitle.waitForExistence(timeout: 2.0) && backByTitle.isHittable {
             backByTitle.tap()
             NSLog("[XCUITest HSBTV7] ✅ 点击导航栏 '糖葫芦遥控器' 返回按键")
-        } else if backNavBtn.waitForExistence(timeout: 2.0) && backNavBtn.isHittable {
-            backNavBtn.tap()
-            NSLog("[XCUITest HSBTV7] ✅ 点击导航栏首个返回按键")
         } else {
-            // 几何坐标兜底 (左上角导航返回区域)
+            // 几何坐标兜底 (左上角状态栏返回区域)
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.05)).tap()
             NSLog("[XCUITest HSBTV7] ✅ 几何坐标兜底点击左上角返回区域")
         }
@@ -836,14 +878,12 @@ final class HSBWatchCompanionUITests: XCTestCase {
         XCTAssertTrue(systemTabDisappeared, "❌ 自动化测试失败：点击返回后遥控控制台界面未在规定时间内注销消失")
 
         let homeTitle = app.staticTexts["糖葫芦遥控器"]
-        let deviceTitle = app.staticTexts["Apple TV 硬件终端"]
-        let settingsButton = app.navigationBars.buttons.element(boundBy: 0)
+        let homeRemoteBtn = app.buttons["home_remote_button"]
+        let watchEntry = app.buttons["home_watch_hardware_entry"]
 
-        let homeAppeared = homeTitle.waitForExistence(timeout: 6.0) ||
-                           deviceTitle.waitForExistence(timeout: 2.0) ||
-                           settingsButton.waitForExistence(timeout: 2.0) ||
-                           app.tables.firstMatch.waitForExistence(timeout: 2.0) ||
-                           app.cells.firstMatch.waitForExistence(timeout: 2.0)
+        let homeAppeared = homeRemoteBtn.waitForExistence(timeout: 6.0) ||
+                           watchEntry.waitForExistence(timeout: 2.0) ||
+                           homeTitle.waitForExistence(timeout: 2.0)
 
         captureStepScreenshot("10_HSBTV7_Safe_Exit_Returned_Home")
         XCTAssertTrue(homeAppeared, "❌ 自动化测试失败：点击返回后未能安全平稳退回首页")
@@ -1465,5 +1505,176 @@ final class HSBWatchCompanionUITests: XCTestCase {
         epgBtn.tap()
         Thread.sleep(forTimeInterval: 1.5)
         captureStepScreenshot("tv_reconnected_03_after_import_and_epg")
+    }
+
+    // =========================================================================
+    // MARK: - macOS 桌面宿主与 iOS 端全功能端到端联动测试 (v1.1.0 + AI控电脑 + 子页面)
+    // =========================================================================
+    func testDesktopHostMacOSLinkageE2E() throws {
+        let app = launchToCleanHome()
+        captureStepScreenshot("desktop_e2e_01_home")
+
+        // 1. 局域网 mDNS 发现 macOS 桌面宿主 (`_hsbdesktop._tcp.`)
+        NSLog("[XCUITest DESKTOP] 步骤 1: 搜索 macOS 桌面宿主 (home_device_row_desktop_...)...")
+        let desktopPredicate = NSPredicate(format: "identifier BEGINSWITH 'home_device_row_desktop_'")
+        var desktopRow: XCUIElement?
+        let deadline = Date().addingTimeInterval(25.0)
+        var didRefresh = false
+        while Date() < deadline {
+            let candidate = app.buttons.matching(desktopPredicate).firstMatch
+            if candidate.exists {
+                desktopRow = candidate
+                break
+            }
+            if !didRefresh && Date().addingTimeInterval(-6.0) > deadline.addingTimeInterval(-25.0) {
+                didRefresh = true
+                let rescanBtn = app.buttons["重新扫描设备"]
+                if rescanBtn.exists && rescanBtn.isHittable {
+                    rescanBtn.tap()
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+
+        guard let targetRow = desktopRow, targetRow.exists else {
+            captureStepScreenshot("desktop_e2e_fail_no_host")
+            XCTFail("❌ 未在 25 秒内发现局域网 macOS 桌面宿主，请确认 TanghuluRemote.app 正在运行")
+            return
+        }
+        if !targetRow.isHittable {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        NSLog("[XCUITest DESKTOP] ✅ 发现桌面宿主卡片: %@", targetRow.label)
+        targetRow.tap()
+
+        // 2. 等待自动重连或根据环境 PIN 完成安全配对
+        let disconnectBtn = app.buttons["desktop_disconnect_button"]
+        let connectedText = app.staticTexts["macOS 宿主已连接"]
+        let envPin = ProcessInfo.processInfo.environment["HSB_DESKTOP_PIN"] ?? ""
+        var enteredDesktopConsole = false
+        let connectDeadline = Date().addingTimeInterval(20.0)
+
+        while Date() < connectDeadline {
+            if disconnectBtn.exists || connectedText.exists {
+                enteredDesktopConsole = true
+                break
+            }
+
+            let alert = app.alerts.firstMatch
+            if alert.exists {
+                if alert.label.contains("配对码") {
+                    XCTAssertFalse(envPin.isEmpty, "❌ 首次连接需要 6 位 PIN 码，请通过环境变量 HSB_DESKTOP_PIN 传入宿主当前 PIN")
+                    let pinField = alert.textFields.firstMatch
+                    XCTAssertTrue(pinField.exists, "未找到桌面 PIN 输入框")
+                    pinField.tap()
+                    pinField.typeText(envPin)
+                    let confirmBtn = alert.buttons["配对连接"]
+                    XCTAssertTrue(confirmBtn.exists, "未找到配对连接确认按钮")
+                    confirmBtn.tap()
+                    Thread.sleep(forTimeInterval: 1.5)
+                    continue
+                } else if alert.buttons["🔄 重试连接"].exists {
+                    alert.buttons["🔄 重试连接"].tap()
+                    Thread.sleep(forTimeInterval: 1.0)
+                    continue
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+
+        XCTAssertTrue(enteredDesktopConsole, "❌ 点击 macOS 桌面宿主后未能进入控制台界面")
+        XCTAssertTrue(connectedText.waitForExistence(timeout: 8.0), "状态未切换为 macOS 宿主已连接")
+        Thread.sleep(forTimeInterval: 0.8)
+        captureStepScreenshot("desktop_e2e_02_trackpad")
+
+        // 3. 验证「触控」Tab：键鼠基础动作
+        for btnTitle in ["Esc", "左键", "右键"] {
+            let btn = app.buttons[btnTitle]
+            if btn.waitForExistence(timeout: 2.0) && btn.isHittable {
+                btn.tap()
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+
+        // 4. 切换「遥控」Tab 并触发播控按钮
+        let remoteTab = app.buttons["遥控"]
+        XCTAssertTrue(remoteTab.waitForExistence(timeout: 4.0), "未找到桌面 遥控 Tab")
+        remoteTab.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        captureStepScreenshot("desktop_e2e_03_remote")
+
+        // 5. 切换「面板」Tab：校验真实遥测与双向剪贴板同步
+        let controlTab = app.buttons["面板"]
+        XCTAssertTrue(controlTab.waitForExistence(timeout: 4.0), "未找到桌面 面板 Tab")
+        controlTab.tap()
+        XCTAssertTrue(app.staticTexts["实时硬件遥测"].waitForExistence(timeout: 4.0), "未渲染 实时硬件遥测 卡片")
+        Thread.sleep(forTimeInterval: 1.2) // 等待至少一次 1Hz 遥测刷新
+
+        let pullClipBtn = app.buttons["拉取电脑剪贴板"]
+        XCTAssertTrue(pullClipBtn.waitForExistence(timeout: 3.0) && pullClipBtn.isHittable, "未找到 拉取电脑剪贴板 按钮")
+        pullClipBtn.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        captureStepScreenshot("desktop_e2e_04_control_center")
+
+        // 6. 切换「监控」Tab：按需开启桌面屏幕实时监控流
+        let monitorTab = app.buttons["监控"]
+        XCTAssertTrue(monitorTab.waitForExistence(timeout: 4.0), "未找到桌面 监控 Tab")
+        monitorTab.tap()
+        let fpsPredicate = NSPredicate(format: "label CONTAINS 'FPS'")
+        XCTAssertTrue(app.staticTexts.matching(fpsPredicate).firstMatch.waitForExistence(timeout: 4.0), "未进入屏幕监控 FPS 视图")
+        Thread.sleep(forTimeInterval: 2.0) // 允许接收监控流首帧或展示系统权限状态提示
+        captureStepScreenshot("desktop_e2e_05_monitor")
+
+        // 7. 切换「对话」Tab：测试 AI 语音控电脑（设定电脑音量至 30% + 汇报运行状态）与设置面板
+        let chatTab = app.buttons["对话"]
+        XCTAssertTrue(chatTab.waitForExistence(timeout: 4.0), "未找到桌面 对话 Tab")
+        chatTab.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+
+        let clearBtn = app.buttons["avatar_chat_clear_button"]
+        if clearBtn.waitForExistence(timeout: 3.0) && clearBtn.isHittable {
+            clearBtn.tap()
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+
+        let volCmdBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '30%'")).firstMatch
+        XCTAssertTrue(volCmdBtn.waitForExistence(timeout: 4.0) && volCmdBtn.isHittable, "未找到 把电脑音量调到 30% 快捷指令")
+        volCmdBtn.tap()
+
+        let volReceipt = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '音量 30%'")).firstMatch
+        XCTAssertTrue(volReceipt.waitForExistence(timeout: 15.0), "❌ AI 未返回 音量 30% 控制执行回执")
+        Thread.sleep(forTimeInterval: 0.8)
+
+        let statusCmdBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '运行状态'")).firstMatch
+        if statusCmdBtn.waitForExistence(timeout: 3.0) && statusCmdBtn.isHittable {
+            statusCmdBtn.tap()
+            let telemetryReceipt = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '已读取电脑遥测'")).firstMatch
+            XCTAssertTrue(telemetryReceipt.waitForExistence(timeout: 15.0), "❌ AI 未返回 已读取电脑遥测 回执")
+        }
+        Thread.sleep(forTimeInterval: 0.8)
+        captureStepScreenshot("desktop_e2e_06_ai_control")
+
+        // 打开人物对话与音色设置弹窗再关闭
+        let settingsBtn = app.buttons["avatar_chat_settings_button"]
+        if settingsBtn.waitForExistence(timeout: 2.0) && settingsBtn.isHittable {
+            settingsBtn.tap()
+            XCTAssertTrue(app.navigationBars["人物对话与语音设置"].waitForExistence(timeout: 3.0), "未打开人物设置弹窗")
+            captureStepScreenshot("desktop_e2e_06b_ai_settings")
+            let finishBtn = app.buttons["完成"]
+            if finishBtn.exists { finishBtn.tap() }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+
+        // 8. 断开桌面连接返回精简首页，并校验独立「穿戴联动与硬件设置」子页面
+        XCTAssertTrue(disconnectBtn.waitForExistence(timeout: 3.0) && disconnectBtn.isHittable, "未找到断开按钮")
+        disconnectBtn.tap()
+        XCTAssertTrue(disconnectBtn.waitForNonExistence(timeout: 6.0), "❌ 断开连接后桌面控制页未关闭")
+
+        let watchEntry = app.buttons["home_watch_hardware_entry"]
+        XCTAssertTrue(watchEntry.waitForExistence(timeout: 6.0), "❌ 返回首页后未找到 穿戴联动与硬件设置 入口卡片")
+        watchEntry.tap()
+        XCTAssertTrue(app.navigationBars["穿戴联动与硬件中枢"].waitForExistence(timeout: 4.0), "❌ 未进入 穿戴联动与硬件中枢 子页面")
+        captureStepScreenshot("desktop_e2e_07_watch_subpage")
     }
 }

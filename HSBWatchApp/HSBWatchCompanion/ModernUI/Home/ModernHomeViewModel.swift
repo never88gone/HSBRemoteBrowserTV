@@ -18,6 +18,7 @@ public final class ModernHomeViewModel: ObservableObject {
     @Published public var discoveredDevices: [HSBDiscoveredAppleTV] = []
     @Published public var isScanning: Bool = false
     @Published public var connectingDeviceHost: String? = nil
+    @Published public var connectingDeviceId: String? = nil
     
     @Published public var watchSyncEnabled: Bool = true {
         didSet { updateWatchSessionState() }
@@ -117,24 +118,22 @@ public final class ModernHomeViewModel: ObservableObject {
     public func connect(to device: HSBDiscoveredAppleTV) {
         if isPreviewMock {
             connectingDeviceHost = device.host
+            connectingDeviceId = device.id
             return
         }
         if HSBModernRemoteBridge.isLaunchAnimationActive {
             finishLaunchAnimation()
         }
-        if HSBModernRemoteBridge.isUnifiedConnected() {
-            if DualModeRemoteCoordinator.shared.currentTargetHost == device.host {
-                onConnectSuccess?(device)
-                return
-            } else {
-                DualModeRemoteCoordinator.shared.disconnectAll()
-            }
+        if DualModeRemoteCoordinator.shared.isConnected(to: device) {
+            onConnectSuccess?(device)
+            return
         }
-        if connectingDeviceHost == device.host {
+        if connectingDeviceId == device.id && connectingDeviceHost == device.host {
             return
         }
         
         connectingDeviceHost = device.host
+        connectingDeviceId = device.id
         if device.isDesktopHost {
             tvStatusText = hsbL("🟡 Connecting Desktop \(device.name)...", "🟡 正在连接电脑宿主 \(device.name)...")
         } else if device.isNativeAndroidTV {
@@ -152,23 +151,9 @@ public final class ModernHomeViewModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.connectingDeviceHost = nil
+                self.connectingDeviceId = nil
                 if success {
-                    if device.isDesktopHost {
-                        self.tvStatusText = hsbL("🟢 Connected to Desktop \(device.name)", "🟢 已连接桌面端 \(device.name)")
-                        self.tvStatusColor = DuoPalette.readyGreen
-                    } else if device.isMacDevice {
-                        let isRouted = MacMediaCommandDispatcher.isConnectedToTarget(deviceName: device.name)
-                        if isRouted {
-                            self.tvStatusText = hsbL("🟢 AirPlay connected to \(device.name)", "🟢 已隔空投送至 \(device.name)")
-                            self.tvStatusColor = DuoPalette.readyGreen
-                        } else {
-                            self.tvStatusText = hsbL("🟠 AirPlay ready · Connect in remote panel", "🟠 隔空播放接收器就绪 · 请在控台选择投送")
-                            self.tvStatusColor = DuoPalette.warmOrange
-                        }
-                    } else {
-                        self.tvStatusText = hsbL("🟢 Connected to \(device.name)", "🟢 已连接至 \(device.name)")
-                        self.tvStatusColor = DuoPalette.readyGreen
-                    }
+                    self.refreshHardwareStatusSummary()
                     self.onConnectSuccess?(device)
                 } else {
                     if device.isMacDevice && (errorMsg?.contains("已就绪") == true) {
@@ -183,6 +168,50 @@ public final class ModernHomeViewModel: ObservableObject {
                     }
                 }
             }
+        }
+    }
+    
+    /// 根据协调器实时连接真值刷新首页顶部状态文本与指示色
+    public func refreshHardwareStatusSummary() {
+        guard !isPreviewMock else { return }
+        if connectingDeviceId != nil {
+            return
+        }
+        let coord = DualModeRemoteCoordinator.shared
+        if coord.isCurrentTargetDesktopHost {
+            if coord.desktopClient.isConnected {
+                let name = coord.desktopClient.currentDeviceName ?? coord.currentTargetDeviceName
+                tvStatusText = hsbL("🟢 Connected to Desktop \(name)", "🟢 已连接桌面端 \(name)")
+                tvStatusColor = DuoPalette.readyGreen
+                return
+            }
+        } else if coord.isCurrentTargetMac {
+            let name = coord.currentTargetDeviceName
+            if MacMediaCommandDispatcher.isConnectedToTarget(deviceName: name) {
+                tvStatusText = hsbL("🟢 AirPlay connected to \(name)", "🟢 已隔空投送至 \(name)")
+                tvStatusColor = DuoPalette.readyGreen
+                return
+            }
+        } else if coord.isAnyNativeConnected || coord.isActiveTargetScreenConnected {
+            let name = coord.currentTargetDeviceName.isEmpty ? (HSBTVOSConnectionManager.shared().deviceName ?? "大屏设备") : coord.currentTargetDeviceName
+            tvStatusText = hsbL("🟢 Connected to \(name)", "🟢 已连接至 \(name)")
+            tvStatusColor = DuoPalette.readyGreen
+            return
+        }
+        
+        switch coord.currentState {
+        case .pairing(let name, _):
+            tvStatusText = hsbL("🟡 Pairing \(name)...", "🟡 正在配对 \(name)...")
+            tvStatusColor = DuoPalette.brightYellow
+        case .connecting(let name, _):
+            tvStatusText = hsbL("🟡 Connecting to \(name)...", "🟡 正在连接 \(name)...")
+            tvStatusColor = DuoPalette.brightYellow
+        case .failed(let err):
+            tvStatusText = hsbL("🔴 Connection error: \(err)", "🔴 连接异常: \(err)")
+            tvStatusColor = DuoPalette.accentRed
+        case .scanning, .disconnected, .ready:
+            tvStatusText = hsbL("⚪️ Hardware Idle", "⚪️ 未连接硬件设备")
+            tvStatusColor = DuoPalette.textSecondary
         }
     }
     
@@ -303,6 +332,21 @@ public final class ModernHomeViewModel: ObservableObject {
                     HSBModernRemoteBridge.reopenNativePINAlertIfNeeded()
                 }
             }
+            .store(in: &cancellables)
+        
+        nc.publisher(for: Notification.Name("HSBConnectionStateDidChangeNotification"))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshHardwareStatusSummary() }
+            .store(in: &cancellables)
+        
+        nc.publisher(for: .HSBTVOSConnectionState)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshHardwareStatusSummary() }
+            .store(in: &cancellables)
+        
+        nc.publisher(for: MacMediaCommandDispatcher.airPlayRouteChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshHardwareStatusSummary() }
             .store(in: &cancellables)
         
         nc.publisher(for: Notification.Name("HSBConnectDeviceAtIndexNotification"))

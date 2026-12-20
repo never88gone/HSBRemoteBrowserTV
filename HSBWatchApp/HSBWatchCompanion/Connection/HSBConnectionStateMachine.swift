@@ -116,6 +116,8 @@ public final class HSBConnectionStateMachine: ObservableObject {
     
     // 内部真实状态备份（在 stateQueue 中保持同步）
     private var internalState: HSBConnectionState = .disconnected
+    private var pendingModeBeforePairing: HSBRemoteMode = .nativeOnly
+    private var lastRequestedDeviceName: String?
     
     // 状态转移历史审计记录（最近 50 条）
     private var transitionHistory: [String] = []
@@ -145,7 +147,16 @@ public final class HSBConnectionStateMachine: ObservableObject {
             case (.disconnected, .startScanning):
                 self.transition(to: .scanning)
             case (.disconnected, .requestConnect(let name, let mode)):
+                self.lastRequestedDeviceName = name
+                self.pendingModeBeforePairing = mode
                 self.transition(to: .connecting(deviceName: name, mode: mode))
+            case (.disconnected, .socketConnected(let name, let mode)):
+                self.lastRequestedDeviceName = name
+                self.pendingModeBeforePairing = mode
+                self.transition(to: .ready(deviceName: name, mode: mode))
+            case (.disconnected, .pairingRequired(let pinNeeded)):
+                let name = self.lastRequestedDeviceName ?? "Device"
+                self.transition(to: .pairing(deviceName: name, pinNeeded: pinNeeded))
             case (.disconnected, .requestDisconnect):
                 break
                 
@@ -153,16 +164,31 @@ public final class HSBConnectionStateMachine: ObservableObject {
             case (.scanning, .stopScanning):
                 self.transition(to: .disconnected)
             case (.scanning, .requestConnect(let name, let mode)):
+                self.lastRequestedDeviceName = name
+                self.pendingModeBeforePairing = mode
                 self.transition(to: .connecting(deviceName: name, mode: mode))
-            case (.scanning, .handshakeFailed(let err)):
+            case (.scanning, .socketConnected(let name, let mode)):
+                self.lastRequestedDeviceName = name
+                self.pendingModeBeforePairing = mode
+                self.transition(to: .ready(deviceName: name, mode: mode))
+            case (.scanning, .handshakeFailed(let err)),
+                 (.scanning, .connectionLost(let err)):
                 self.transition(to: .failed(error: err))
                 
             // 3. connecting 状态下的事件响应
-            case (.connecting(let name, let mode), .socketConnected):
-                self.transition(to: .ready(deviceName: name, mode: mode))
-            case (.connecting(let name, _), .pairingRequired(let pinNeeded)):
+            case (.connecting, .requestConnect(let newName, let newMode)):
+                self.lastRequestedDeviceName = newName
+                self.pendingModeBeforePairing = newMode
+                self.transition(to: .connecting(deviceName: newName, mode: newMode))
+            case (.connecting(let currentName, let currentMode), .socketConnected(let name, let mode)):
+                let resolvedName = name.isEmpty ? currentName : name
+                let resolvedMode = (mode == .nativeOnly && currentMode == .dual) ? currentMode : mode
+                self.transition(to: .ready(deviceName: resolvedName, mode: resolvedMode))
+            case (.connecting(let name, let mode), .pairingRequired(let pinNeeded)):
+                self.pendingModeBeforePairing = mode
                 self.transition(to: .pairing(deviceName: name, pinNeeded: pinNeeded))
-            case (.connecting, .handshakeFailed(let err)):
+            case (.connecting, .handshakeFailed(let err)),
+                 (.connecting, .connectionLost(let err)):
                 self.transition(to: .failed(error: err))
             case (.connecting, .connectionTimeout):
                 self.transition(to: .failed(error: "Connection timed out"))
@@ -170,11 +196,17 @@ public final class HSBConnectionStateMachine: ObservableObject {
                 self.transition(to: .disconnected)
                 
             // 4. pairing 状态下的事件响应
-            case (.pairing, .socketConnected(let name, let mode)):
-                self.transition(to: .ready(deviceName: name, mode: mode))
+            case (.pairing, .requestConnect(let newName, let newMode)):
+                self.lastRequestedDeviceName = newName
+                self.pendingModeBeforePairing = newMode
+                self.transition(to: .connecting(deviceName: newName, mode: newMode))
+            case (.pairing(let currentName, _), .socketConnected(let name, let mode)):
+                let resolvedName = name.isEmpty ? currentName : name
+                self.transition(to: .ready(deviceName: resolvedName, mode: mode))
             case (.pairing(let name, _), .pairingSucceeded):
-                self.transition(to: .ready(deviceName: name, mode: .nativeOnly))
-            case (.pairing, .handshakeFailed(let err)):
+                self.transition(to: .ready(deviceName: name, mode: self.pendingModeBeforePairing))
+            case (.pairing, .handshakeFailed(let err)),
+                 (.pairing, .connectionLost(let err)):
                 self.transition(to: .failed(error: err))
             case (.pairing, .pairingTimeout):
                 self.transition(to: .failed(error: "Pairing timed out"))
@@ -182,16 +214,34 @@ public final class HSBConnectionStateMachine: ObservableObject {
                 self.transition(to: .disconnected)
                 
             // 5. ready 状态下的事件响应
+            case (.ready, .requestConnect(let newName, let newMode)):
+                self.lastRequestedDeviceName = newName
+                self.pendingModeBeforePairing = newMode
+                self.transition(to: .connecting(deviceName: newName, mode: newMode))
+            case (.ready(let currentName, _), .socketConnected(let name, let mode)):
+                let resolvedName = name.isEmpty ? currentName : name
+                self.pendingModeBeforePairing = mode
+                self.transition(to: .ready(deviceName: resolvedName, mode: mode))
+            case (.ready(let name, let currentMode), .pairingRequired(let pinNeeded)):
+                self.pendingModeBeforePairing = currentMode
+                self.transition(to: .pairing(deviceName: name, pinNeeded: pinNeeded))
             case (.ready, .requestDisconnect):
                 self.transition(to: .disconnected)
-            case (.ready, .connectionLost(let err)):
+            case (.ready, .connectionLost(let err)),
+                 (.ready, .handshakeFailed(let err)):
                 self.transition(to: .failed(error: err))
                 
             // 6. failed 状态下的事件响应
             case (.failed, .retryRequested):
                 self.transition(to: .scanning)
             case (.failed, .requestConnect(let name, let mode)):
+                self.lastRequestedDeviceName = name
+                self.pendingModeBeforePairing = mode
                 self.transition(to: .connecting(deviceName: name, mode: mode))
+            case (.failed, .socketConnected(let name, let mode)):
+                self.lastRequestedDeviceName = name
+                self.pendingModeBeforePairing = mode
+                self.transition(to: .ready(deviceName: name, mode: mode))
             case (.failed, .requestDisconnect):
                 self.transition(to: .disconnected)
             case (.failed, .startScanning):
@@ -244,22 +294,22 @@ public final class HSBConnectionStateMachine: ObservableObject {
         
         switch fromCat {
         case .disconnected:
-            return toCat == .scanning || toCat == .connecting
+            return toCat == .scanning || toCat == .connecting || toCat == .pairing || toCat == .ready
             
         case .scanning:
-            return toCat == .disconnected || toCat == .connecting || toCat == .failed
+            return toCat == .disconnected || toCat == .connecting || toCat == .ready || toCat == .failed
             
         case .connecting:
             return toCat == .disconnected || toCat == .pairing || toCat == .ready || toCat == .failed
             
         case .pairing:
-            return toCat == .disconnected || toCat == .ready || toCat == .failed
+            return toCat == .disconnected || toCat == .connecting || toCat == .ready || toCat == .failed
             
         case .ready:
-            return toCat == .disconnected || toCat == .connecting || toCat == .failed
+            return toCat == .disconnected || toCat == .connecting || toCat == .pairing || toCat == .failed
             
         case .failed:
-            return toCat == .disconnected || toCat == .scanning || toCat == .connecting
+            return toCat == .disconnected || toCat == .scanning || toCat == .connecting || toCat == .ready
         }
     }
     

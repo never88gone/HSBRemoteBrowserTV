@@ -24,6 +24,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
     public weak var delegate: DesktopHostClientDelegate?
 
     @Published public private(set) var isConnected: Bool = false
+    @Published public private(set) var isConnecting: Bool = false
     @Published public private(set) var isPairing: Bool = false
     @Published public private(set) var currentHost: String?
     @Published public private(set) var currentDeviceName: String?
@@ -89,6 +90,13 @@ public final class DesktopHostClient: NSObject, ObservableObject {
             delegate?.desktopClient(self, didChangeState: .ready(deviceName: deviceName, mode: .nativeOnly))
             return
         }
+        if isPairing && currentHost == host && currentControlPort == ctrlPort && (qrPIN ?? "").isEmpty {
+            delegate?.desktopClient(self, didChangeState: .pairing(deviceName: deviceName, pinNeeded: true))
+            return
+        }
+        if isConnecting && currentHost == host && currentControlPort == ctrlPort && (qrPIN ?? "").isEmpty {
+            return
+        }
 
         cleanupState(userInitiated: false)
 
@@ -98,6 +106,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
         currentOSName = osName
         currentControlPort = ctrlPort
         currentStreamPort = strmPort
+        isConnecting = true
         activeHostId = hostId
         pendingQRPin = qrPIN?.trimmingCharacters(in: .whitespacesAndNewlines)
         expectedPinFingerprint = expectedFingerprint?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -186,6 +195,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
         streamBuffer.removeAll(keepingCapacity: false)
         streamHandshakeDone = false
         isConnected = false
+        isConnecting = false
         isPairing = false
         isMonitoring = false
         currentMonitorImage = nil
@@ -318,6 +328,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
     }
 
     private func promptForPIN() {
+        isConnecting = false
         isPairing = true
         connectTimeoutItem?.cancel()
         connectTimeoutItem = nil
@@ -372,6 +383,7 @@ public final class DesktopHostClient: NSObject, ObservableObject {
         case "auth_ok":
             connectTimeoutItem?.cancel()
             connectTimeoutItem = nil
+            isConnecting = false
             isPairing = false
             isConnected = true
 

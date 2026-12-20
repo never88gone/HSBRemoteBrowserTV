@@ -295,19 +295,28 @@ public final class HSBBonjourDiscovery: NSObject, ObservableObject {
                 }
                 
             case .removed(let result):
-                // 核心修复：捕获下线事件，从内存字典彻底剔除已离线设备
-                let deviceId = extractDeviceId(from: result)
-                if let removedDevice = self.deviceCatalog.removeValue(forKey: deviceId) {
+                // 核心修复：同时按 TXT id、endpoint 以及 name.type.domain 匹配移除，防止自定义 TXT id 导致的幽灵残留
+                let fallbackId = extractDeviceId(from: result)
+                var txtId: String? = nil
+                if case .bonjour(let txtRecord) = result.metadata {
+                    txtId = txtRecord.dictionary["id"]
+                }
+                let candidateKey: String? = {
+                    if let tid = txtId, self.deviceCatalog[tid] != nil { return tid }
+                    if self.deviceCatalog[fallbackId] != nil { return fallbackId }
+                    if let byEndpoint = self.deviceCatalog.first(where: { $0.value.endpoint == result.endpoint })?.key {
+                        return byEndpoint
+                    }
+                    if case .service(let name, let type, let domain, _) = result.endpoint {
+                        return self.deviceCatalog.first(where: {
+                            $0.value.name == name && $0.value.serviceType == type && $0.value.domain == domain
+                        })?.key
+                    }
+                    return nil
+                }()
+                if let key = candidateKey, let removedDevice = self.deviceCatalog.removeValue(forKey: key) {
                     removedList.append(removedDevice)
                     Self.logger.info("[Device Removed] \(removedDevice.name) (\(removedDevice.id))")
-                } else {
-                    // 若通过 ID 找不到，按 endpoint 比对 fallback 剔除
-                    let endpoint = result.endpoint
-                    if let key = self.deviceCatalog.first(where: { $0.value.endpoint == endpoint })?.key,
-                       let dev = self.deviceCatalog.removeValue(forKey: key) {
-                        removedList.append(dev)
-                        Self.logger.info("[Device Removed by Endpoint] \(dev.name) (\(dev.id))")
-                    }
                 }
                 
             case .changed(let oldResult, let newResult, let flags):

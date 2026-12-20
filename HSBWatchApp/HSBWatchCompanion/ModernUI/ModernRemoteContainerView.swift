@@ -437,7 +437,7 @@ public struct ModernRemoteContainerView: View {
                 ModernIPTVRemotePanel(isConnected: coordinatorObserver.isHSBBrowserConnected, isWideDuo: isWideDuo)
             } else {
                 // Tab 4: PDF 遥控
-                ModernPDFRemotePanel(isWideDuo: isWideDuo)
+                ModernPDFRemotePanel(isConnected: coordinatorObserver.isHSBBrowserConnected, isWideDuo: isWideDuo)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -450,6 +450,7 @@ public struct ModernRemoteContainerView: View {
     private func startNativeAppleTVAutoConnect() {
         guard !DualModeRemoteCoordinator.shared.isAnyNativeConnected,
               !DualModeRemoteCoordinator.shared.isAnyNativePairing,
+              !DualModeRemoteCoordinator.shared.isAnyNativeConnecting,
               !DualModeRemoteCoordinator.shared.isCurrentTargetMac,
               !DualModeRemoteCoordinator.shared.isCurrentTargetDesktopHost else { return }
         
