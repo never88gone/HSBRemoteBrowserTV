@@ -231,11 +231,11 @@ platform :ios do
       UI.message("✅ 版本 #{version.version_string} 当前已关联目标构建: #{target_build}")
     else
       UI.message("🔄 当前关联构建为 #{current_b&.version || '无'}，正在切换至构建 #{target_build}...")
-      builds = app.get_builds(limit: 10)
-      target_b = builds.find { |b| b.version == target_build }
-      UI.user_error!("未在 App Store Connect 找到构建 #{target_build}") unless target_b
-      version.select_build(build_id: target_b.id)
-      UI.success("✅ 成功绑定构建 #{target_b.version} (#{target_b.id}) 到版本 #{version.version_string}！")
+      builds_resp = Spaceship::ConnectAPI.get("builds", { "filter[app]" => app.id, "sort" => "-uploadedDate", "limit" => 10 })
+      target_b_data = (builds_resp.body["data"] || []).find { |b| b.dig("attributes", "version") == target_build }
+      UI.user_error!("未在 App Store Connect 找到构建 #{target_build}") unless target_b_data
+      Spaceship::ConnectAPI.patch("appStoreVersions/#{version.id}/relationships/build", { data: { type: "builds", id: target_b_data["id"] } })
+      UI.success("✅ 成功绑定构建 #{target_build} (#{target_b_data['id']}) 到版本 #{version.version_string}！")
     end
 
     # 2. 等待苹果服务器完成所有截图后台转码处理
@@ -334,9 +334,10 @@ platform :ios do
           UI.message("    当前未关联构建")
         end
       end
-      builds = app.get_builds(limit: 5)
-      builds.each do |b|
-        UI.message("  [Available Build] #{b.version} (#{b.uploaded_date}) -> processing: #{b.processing_state}")
+      builds_resp = Spaceship::ConnectAPI.get("builds", { "filter[app]" => app.id, "sort" => "-uploadedDate", "limit" => 5 })
+      (builds_resp.body["data"] || []).each do |b|
+        a = b["attributes"] || {}
+        UI.message("  [Available Build] #{a['version']} (#{a['uploadedDate']}) -> processing: #{a['processingState']}")
       end
     else
       UI.user_error!("未找到 bundle_id 为 com.never88gone.thlbrowserios 的 App")
@@ -408,14 +409,15 @@ platform :ios do
     
     # 查找构建
     target_build_number = options[:build_number] || "20261029015847"
-    build = app.get_builds.find { |b| b.version == target_build_number }
-    UI.user_error!("未找到构建: #{target_build_number}") unless build
-    UI.message("找到目标构建: #{build.version} (#{build.id})")
+    builds_resp = Spaceship::ConnectAPI.get("builds", { "filter[app]" => app.id, "sort" => "-uploadedDate", "limit" => 20 })
+    build_data = (builds_resp.body["data"] || []).find { |b| b.dig("attributes", "version") == target_build_number }
+    UI.user_error!("未找到构建: #{target_build_number}") unless build_data
+    UI.message("找到目标构建: #{target_build_number} (#{build_data['id']})")
     
     # 绑定构建到当前版本
     begin
-      version.select_build(build_id: build.id)
-      UI.success("✅ 成功绑定构建 #{build.version} 到版本 #{version.version_string}")
+      Spaceship::ConnectAPI.patch("appStoreVersions/#{version.id}/relationships/build", { data: { type: "builds", id: build_data["id"] } })
+      UI.success("✅ 成功绑定构建 #{target_build_number} 到版本 #{version.version_string}")
     rescue => e
       UI.important("绑定构建响应: #{e.message}")
     end

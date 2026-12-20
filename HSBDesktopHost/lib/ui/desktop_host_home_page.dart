@@ -687,7 +687,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
     final activeApp = (t['activeApp'] as String? ?? '').trim();
     final displays = (t['displays'] as List?)?.length ?? 1;
 
-    String formatGB(double bytes) => '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+    String formatGBNum(double bytes) => (bytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
 
     return DuoCard(
       child: Column(
@@ -711,17 +711,24 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(child: _MetricTile(label: 'CPU 负载', value: '${cpu.toStringAsFixed(1)}%', accent: DuoTheme.brandBlue)),
+              Expanded(
+                flex: 3,
+                child: _MetricTile(label: 'CPU 负载', value: '${cpu.toStringAsFixed(1)}%', accent: DuoTheme.brandBlue),
+              ),
               const SizedBox(width: 10),
               Expanded(
+                flex: 5,
                 child: _MetricTile(
                   label: '内存占用 (${memPct.toStringAsFixed(0)}%)',
-                  value: '${formatGB(memUsed)} / ${formatGB(memTotal)}',
+                  value: '${formatGBNum(memUsed)} / ${formatGBNum(memTotal)} GB',
                   accent: DuoTheme.warmOrange,
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: _MetricTile(label: '系统主音量', value: '${vol.toStringAsFixed(0)}%', accent: DuoTheme.readyGreen)),
+              Expanded(
+                flex: 3,
+                child: _MetricTile(label: '系统主音量', value: '${vol.toStringAsFixed(0)}%', accent: DuoTheme.readyGreen),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -736,9 +743,12 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
               children: [
                 const Icon(Icons.window_rounded, size: 15, color: DuoTheme.textSecondary),
                 const SizedBox(width: 8),
-                Text(
-                  '当前前台窗口：${activeApp.isEmpty ? "桌面 / 系统" : activeApp}',
-                  style: const TextStyle(fontSize: 12, color: DuoTheme.textPrimary),
+                Expanded(
+                  child: Text(
+                    '当前前台窗口：${activeApp.isEmpty ? "桌面 / 系统" : activeApp}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: DuoTheme.textPrimary),
+                  ),
                 ),
               ],
             ),
@@ -1041,21 +1051,28 @@ class _MetricTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: DuoTheme.stroke),
       ),
-      child: Column(
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: DuoTheme.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(label, style: const TextStyle(fontSize: 11, color: DuoTheme.textSecondary), maxLines: 1),
+          ),
           const SizedBox(height: 5),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: accent,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: accent,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              maxLines: 1,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),

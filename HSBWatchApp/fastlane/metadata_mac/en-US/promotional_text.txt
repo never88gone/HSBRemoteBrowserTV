@@ -1,0 +1,1 @@
+Four clean pages: instant QR pairing, OpenAI/Ollama LLM sync for phone voice control, 1Hz live hardware telemetry, and on-demand 15FPS screen streaming over TLS.

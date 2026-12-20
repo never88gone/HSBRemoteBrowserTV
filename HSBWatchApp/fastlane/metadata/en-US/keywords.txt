@@ -1,1 +1,1 @@
-remote,apple tv,mac,trackpad,iptv,presentation,pointer,smart tv,tv remote,media control
+remote,desktop remote,trackpad,screen monitor,ai voice,apple tv,mac,smart tv,presentation,telemetry

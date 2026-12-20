@@ -1,0 +1,31 @@
+Dear Apple App Review Team,
+
+[REQUIRED JUSTIFICATION FOR com.apple.security.network.server ENTITLEMENT]:
+Tanghulu Smart Remote (macOS) acts as a local Wi-Fi Desktop Host Server that MUST listen for and accept incoming network connections from the paired mobile companion app (Tanghulu Smart Remote for iOS on the same LAN):
+
+1. Incoming TLS WebSocket Control & Telemetry Server (Ports 56890–56899):
+   - Implemented via Flutter/Dart (`dart:io` `HttpServer.bindSecure(InternetAddress.anyIPv4, port, securityContext)` inside `DesktopHostServer._bindControlServer`), which invokes underlying POSIX/BSD `bind()`, `listen()`, and `accept()` inside `FlutterMacOS.framework`.
+   - Because the networking socket listeners run inside the embedded Dart VM engine rather than Apple's Swift `NWListener` API, static binary symbol scans on the main executable may not surface `NWListener`.
+   - Paired iOS clients initiate inbound WebSocket connections over TLS to send trackpad cursor movements, keyboard events, media/presentation keys, and telemetry subscriptions to this macOS host.
+
+2. Incoming TLS Binary Screen-Streaming Server (Ports 56891–56910):
+   - Implemented via `SecureServerSocket.bind(InternetAddress.anyIPv4, port, securityContext)` inside `DesktopHostServer._bindStreamServer` to stream on-demand screen frames strictly when an authorized iOS client opens the Monitor view.
+
+3. Local Bonjour Advertisement:
+   - The macOS native bridge publishes `_hsbdesktop._tcp.` (`NetService` in `DesktopNativePlugin.swift`) pointing to the active listening control port so the mobile app on the same local network can discover and connect directly.
+   - Without `com.apple.security.network.server`, macOS App Sandbox immediately blocks `HttpServer.bindSecure` / `SecureServerSocket.bind` from binding local listening ports, rendering the entire Desktop Host inoperable.
+   - Local-only encryption uses a locally generated ECDSA P-256 self-signed TLS certificate (`ITSAppUsesNonExemptEncryption = false`) and 6-digit PIN / QR pairing; no data leaves the user's LAN.
+
+[How to Review macOS Version 1.0.5 (With or Without iOS Hardware)]:
+1. Standalone Verification on macOS:
+   - Launch Tanghulu Smart Remote. Immediately upon launch, the Overview page shows live local IP + listening port (`192.168.x.x:56890`), a scannable pairing QR code, a dynamic 6-digit PIN, and live 1Hz hardware telemetry. The Logs subpage records `TLS 双通道已就绪 (控制:56890, 监控:56891)` confirming the active server listeners.
+   - Inspect all 4 sidebar pages: Overview & Pairing, AI Models (optional OpenAI-compatible LAN sync), Safety & Permissions (Accessibility & Screen Recording health check + default-locked power/touch toggles), and Devices & Audit Log.
+   - Click "Privacy Pause" ("隐私暂停") in the top bar or menu bar tray to test instant suspension of all incoming network requests.
+2. Live Mobile-to-Mac Server Verification (Optional):
+   - Launch Tanghulu Smart Remote on an iPhone on the same Wi-Fi network, tap the discovered Mac host (or scan the QR code / enter the 6-digit PIN), and test Trackpad, Remote, 1Hz Telemetry Control Center, 15FPS Screen Monitor, and AI Voice Control.
+
+[Privacy, Sandbox & Compliance]:
+- Full App Sandbox enabled (`com.apple.security.app-sandbox = true`) with only `network.server` and `network.client`.
+- Zero ads, zero subscriptions, zero login required, and explicit Apple trademark disclaimers included.
+
+Thank you very much for your time and review!

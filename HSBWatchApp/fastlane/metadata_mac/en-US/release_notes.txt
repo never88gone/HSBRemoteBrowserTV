@@ -1,0 +1,4 @@
+1. [Clean Four-Page Sidebar Architecture] Reorganized into four focused views—Overview & Pairing, AI Models, Safety & Permissions, and Devices & Logs—for effortless setup and daily control;
+2. [Desktop LLM Sync & Phone Voice Control] Configure OpenAI-compatible API keys (OpenAI, DeepSeek, Qwen, Kimi, or local Ollama with automatic LAN IP mapping) and push encrypted configurations to paired phones, enabling live voice-driven Mac actions;
+3. [Refined 1Hz Telemetry Display] Improved telemetry card spacing so full memory metrics (e.g., 50.1 / 64.0 GB), CPU load, audio volume, and active window details remain crisp without clipping;
+4. [Zero-Trust Safety & Audit Logs] Dedicated Accessibility/Screen Recording permission health checks, explicit toggles for monitor touch injection and sensitive power actions, authorized device revocation, and one-tap Privacy Pause in the top bar and menu bar tray.

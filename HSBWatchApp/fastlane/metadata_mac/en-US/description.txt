@@ -1,0 +1,24 @@
+Tanghulu Smart Remote Desktop Host is the companion desktop host for macOS that pairs securely with your iPhone over local Wi-Fi—transforming your phone into a wireless computer remote, precision trackpad, live telemetry dashboard, on-demand screen monitor, and AI voice assistant.
+
+[Four Clean Pages & Key Capabilities]
+
+1. Overview & Zero-Trust Local Pairing:
+• Instant QR & 6-Digit PIN: Built-in ECDSA P-256 self-signed TLS identity with SHA-256 certificate fingerprint pinning and zero-config Bonjour discovery;
+• Crisp 1Hz Live Hardware Telemetry: Displays full memory usage (e.g., used/total GB without truncation), CPU load, system volume, connected displays, and current foreground window.
+
+2. Desktop AI LLM Sync & Mobile Avatar Voice Control:
+• OpenAI-Compatible Configuration: Supports OpenAI, DeepSeek, Qwen, Kimi, local Ollama (with automatic local IP resolution), and custom endpoints, complete with connectivity testing and custom avatar persona fields;
+• Encrypted Sync to Paired Phones: Pushes configurations directly over your local TLS tunnel to paired iPhones so the mobile AI avatar can respond by voice and perform live Mac actions (volume, brightness, media playback, app launching, telemetry readout).
+
+3. Wireless Trackpad, Computer Remote & 15FPS On-Demand Monitor:
+• Enjoy smooth cursor gliding, left/middle/right clicks, two-finger scrolling, global media playback, and Keynote / PowerPoint slide controls from your iPhone;
+• Screen capture runs strictly on demand while an authorized mobile client views the Monitor tab (zero idle overhead), supporting multi-display switching and adaptive quality presets.
+
+4. Permission Health, Safety Toggles & Audit Logs:
+• System Permission Checklist: Detects Accessibility and Screen Recording permissions cleanly with one-click System Settings shortcuts;
+• Explicit Safety Boundaries: Direct monitor touch injection and sensitive power actions (sleep, restart, shutdown) stay disabled by default behind explicit desktop toggles;
+• Revoke paired devices anytime, inspect connection/command audit logs, and hit the top-bar or menu-bar Privacy Pause switch whenever needed. All communication stays local over your Wi-Fi with zero ads, zero subscriptions, and zero developer tracking.
+
+[Trademark & Compatibility Notice]
+• This application is an independent third-party utility designed for cross-device productivity;
+• macOS, Mac, iPhone, Bonjour, and Keynote are trademarks of Apple Inc., registered in the U.S. and other countries and regions. This application and its developers are not affiliated with, endorsed by, or sponsored by Apple Inc.

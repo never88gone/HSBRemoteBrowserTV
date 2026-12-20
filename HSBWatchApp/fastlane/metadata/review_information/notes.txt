@@ -1,32 +1,29 @@
 Dear Apple App Review Team,
 
-Thank you for reviewing Tanghulu Smart Remote!
+Thank you for reviewing Tanghulu Smart Remote v1.0.5 across iOS and macOS!
 
-[Compliance Update Regarding Guideline 5.2.5 - Legal - Intellectual Property]:
-In response to your feedback regarding the app subtitle ("Apple TV与Mac大屏交互利器"):
-1. Subtitle Resolution: We have completely removed all Apple product terms and trademarks from our app subtitle. The Chinese subtitle has been updated to "大屏电视与电脑多模智能遥控" (Multi-mode Smart Remote for Screens & Computers), perfectly matching our English subtitle ("Multi-mode Remote for Screens").
-2. Trademark Disclaimer: We have added standard, explicit third-party trademark disclaimers to our App Store descriptions in both Chinese and English, clarifying that this app is an independent utility and is not affiliated with, endorsed by, or sponsored by Apple Inc.
-3. Full Metadata Audit: All keywords, promotional text, and screenshots have been thoroughly audited to ensure no misleading or unauthorized use of Apple trademarks exists anywhere in the metadata.
+[Compliance & SDK Notes]:
+1. Latest Platform SDKs: The iOS 1.0.5 binary is built cleanly using Xcode 27.2 (iOS 27.2 SDK) alongside the updated watchOS companion target.
+2. Trademark Compliance (Guideline 5.2.5): All Apple product terms and trademarks remain strictly excluded from our app subtitle ("大屏电视与电脑多模智能遥控" / "Multi-mode Remote for Screens"), and standard Apple trademark disclaimers are included in all localized App Store descriptions.
+3. Clean Local Architecture (Guideline 2.5.19 & 5.1): Zero third-party streaming automation scripts or preset playlists exist. All network communication operates strictly over your local Wi-Fi network (with optional user-supplied OpenAI-compatible BYOK endpoints if configured by the user). No login, subscription, or analytics tracking exists.
 
-[Previous Compliance Confirmation Regarding Guideline 2.5.19]:
-All previously reported third-party platform automation scripts, injection handlers, and external streaming presets have been completely eliminated from the codebase and binary.
+[How to Review iOS Version 1.0.5 (Works With or Without External Hardware)]:
+1. Streamlined Home Hub: Launch the app on iPhone. From the clean home screen, you can immediately enter the full-featured multi-mode remote console (top card "进入双栏全能遥控台" / "Enter Full Remote Console") even when no external hardware is on the Wi-Fi.
+2. AI Voice & Avatar Assistant: Tap "AI 人物对话" ("AI Avatar Chat") on the home screen or the "对话" ("Chat") tab inside desktop control to inspect the out-of-the-box built-in on-device assistant, customize avatar theme skins & TTS voices, or pair with the macOS companion host to test real-time voice commands (e.g., adjusting system volume or querying CPU/memory telemetry).
+3. Watch & Hardware Hub Subpage: Tap "穿戴联动与硬件设置" ("Watch & Hardware Hub") at the bottom of the home screen to explore Apple Watch motion sync controls and mDNS device discovery settings.
+4. Full Desktop Synergy (Optional Live Pairing): Launch the Tanghulu Smart Remote macOS app on the same Wi-Fi, then select it from the "大屏与桌面终端" ("Screens & Desktop Hosts") list or tap the QR scanner icon to scan the QR code or enter the 6-digit dynamic PIN displayed by the Mac host. This unlocks the Wireless Trackpad, Computer Remote, 1Hz Telemetry Control Center, 15FPS Screen Monitor, and AI Voice Control tabs.
 
-[How to Test Without External TV / Mac Hardware]:
-This application is designed as a wireless companion controller for smart TV screens and computers. To ensure a smooth, complete, and convenient review experience—even if your testing environment does not have a physical TV or computer running on the local Wi-Fi:
+[How to Review macOS Version 1.0.5]:
+1. Launch Tanghulu Smart Remote on macOS (App Sandboxed build with explicit network server/client entitlements).
+2. Explore the redesigned 4-subpage sidebar architecture:
+   - Overview & Pairing ("总览配对"): Shows the dynamic 6-digit pairing PIN, scannable QR code, live hardware telemetry (CPU load, full memory usage, system audio volume, active window), and quick navigation cards.
+   - AI Models ("AI 大模型"): Allows users to optionally configure OpenAI-compatible API keys (or local Ollama) for encrypted TLS sync to paired mobile clients, with a connectivity test button and custom avatar persona fields.
+   - Safety & Permissions ("安全权限"): Displays live Accessibility and Screen Recording permission health checks (system settings shortcuts) alongside explicit security toggles—sensitive power controls (sleep/restart/shutdown) and direct monitor screen touch injection are disabled by default until explicitly enabled by the Mac user.
+   - Devices & Logs ("设备日志"): Lists authorized mobile clients with one-click revocation and real-time connection/command audit logs.
+3. Top Bar & Menu Bar Tray Guard: Test the "隐私暂停" ("Privacy Pause") toggle to instantly suspend all incoming mobile control and screen-streaming requests at any time, or minimize to the macOS menu bar tray.
 
-1. Launch the app on iPhone / iPad.
-2. On the main home screen, tap the Remote icon located on the top-right navigation bar (the modern remote controller icon next to Settings and QR scanner).
-3. This directly opens the full-featured modern remote controller interface, allowing you to test and evaluate all interactive capabilities:
-   - System Remote Tab: Tactile D-pad directional navigation wheel, center OK confirmation, media playback controls (seek 10s backward/forward, play/pause), system hardware keys (Home, Menu, Mute, Standby), and volume stepper buttons. Every interaction delivers realistic iOS Taptic Engine feedback.
-   - Touchpad Tab: Precision wireless trackpad simulating mouse cursor gliding, two-finger smooth scrolling, left/right clicks, and an intuitive "Fullscreen" button to toggle immersive fullscreen trackpad mode.
-   - IPTV Tab: Classic dual-tower CH+/- and VOL+/- controls, quick channel shortcuts, and numeric keypad dialing.
-   - PDF Presentation Tab: Presentation slide turners, first/last slide jumping, and an interactive drawing whiteboard supporting multi-color drawing and stroke undo.
-   - Text Input Drawer: Tap the keyboard button in the top bar to pull up the text input drawer, supporting synchronized text sending and the native Backspace key.
-4. From the main screen, tap the Gear icon (top-right) to access Settings, including On-Device AI Model Center, Translation settings, and the in-app Privacy Policy.
+[Account & Privacy]:
+- No demo login or account creation required.
+- All features are free and fully accessible.
 
-[Compliance & Account Notes]:
-- No user login or registration is required.
-- No in-app purchases or recurring subscriptions are required. All features are fully unlocked.
-- Zero personal data is collected or transmitted outside the local device (in full compliance with Guideline 5.1).
-
-Thank you very much for your time and guidance! If you have any questions, please feel free to contact us.
+Thank you very much for your time, feedback, and review!

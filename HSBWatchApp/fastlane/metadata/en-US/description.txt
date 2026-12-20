@@ -1,44 +1,34 @@
-Tanghulu Smart Remote is a versatile, ultra-responsive companion controller designed for Apple TV, Mac, and smart screen displays. Featuring refined modern aesthetics and zero-latency local protocols, it transforms your iPhone and Apple Watch into powerful, intuitive input devices.
+Tanghulu Smart Remote is a cross-platform intelligent remote, trackpad, telemetry dashboard, live screen monitor, and AI voice companion for desktop computers, Apple TV, and smart displays. Powered by low-latency local TLS communication and a clean multi-page UI, it connects your iPhone, Apple Watch, and Mac seamlessly over local Wi-Fi.
 
-[Core Interactive Scenarios]
+[Core Features]
 
-1. Native macOS AirPlay Media & Volume Center:
-• 100% Clientless & Zero-Install: Communicates natively via macOS built-in AirPlay Receiver (Port 7000) with 0 software to install, 0 background daemons, and 0 accessibility permissions needed on the Mac;
-• Global Hardware Volume Control: Volume stepping up/down, smooth volume slider indication, and one-tap hardware mute toggle;
-• Full Playback Management: System-wide Play/Pause, 10s Fast-Forward/Rewind, and Next/Previous track switching;
-• Vinyl Record Visual Card: Elegant vinyl aesthetic accompanied by live dynamic waveform frequency visualizer;
-• Instant Native Handshake: Low-level TCP health check for real-time connection status with clear native setup guidance.
+1. Cross-Platform Desktop Companion (Wireless Trackpad & Remote):
+• Zero-Trust Local Pairing: Instant Bonjour discovery with QR code or dynamic 6-digit PIN pairing, protected by self-signed ECDSA P-256 TLS and SHA-256 fingerprint pinning;
+• Precision Wireless Trackpad: Smooth cursor gliding, left/middle/right clicks, drag-and-drop, two-finger natural scrolling, and top shortcuts (Esc, Tab, Undo, Copy, Paste, Fullscreen);
+• Complete Computer Remote: Global media playback, system volume & mute, directional D-pad navigation, Keynote / PowerPoint slide presenter controls, and synchronized keyboard text input.
 
-2. Apple TV System Remote:
-• Ergonomic D-pad directional navigation wheel with tactile haptic feedback;
-• Integrated Control Island: Quick seek 10s backward/forward, play/pause, Home, Menu, Mute, Standby/Sleep, and volume controls;
-• Anti-Double-Firing verification to prevent duplicate key taps; supports Wake-on-LAN (WoL) and auto-reconnection;
-• Streamlined software keyboard entry for effortless large-screen typing and search.
+2. Desktop LLM Sync & AI Avatar Voice Desktop Control:
+• Configure & Sync from Desktop Host: Enter OpenAI-compatible model endpoints (OpenAI, DeepSeek, Qwen, Kimi, or local Ollama) on your computer host and sync them over encrypted TLS directly to paired phones;
+• Live Voice & Text Avatar Conversation: Ready out-of-the-box with built-in on-device intelligence, or seamlessly upgraded with synced desktop LLMs; customize avatar themes, nicknames, speech rate, and voice profiles;
+• Safe Voice-Driven Actions: Ask the avatar to inspect CPU/RAM status, adjust desktop volume or display brightness, launch apps, or manage clipboard text—with clear execution receipts and safety boundaries.
 
-3. Standalone Apple Watch Companion App:
-• Native D-Pad Haptic Wheel: Ergonomically crafted directional wheel tailored for watchOS;
-• Digital Crown Infinite Scroll: Rotate the crown for pixel-perfect smooth scrolling through web pages and documents;
-• Wearable Air Mouse: Utilizes 6-axis motion sensors for intuitive wrist-guided air pointing and gestures;
-• Standalone Media Control: Independently adjust volume and control playback directly from your wrist.
+3. 1Hz Live Hardware Telemetry & 15FPS On-Demand Screen Monitor:
+• Real-Time System Metrics: Monitor CPU usage, memory consumption, available storage, network throughput, active foreground window, and battery status;
+• Audio, Display & Two-Way Clipboard: Smooth volume and brightness sliders, one-tap app shortcuts, and instant bi-directional phone-desktop clipboard transfer;
+• On-Demand Screen Streaming: Captures frames only when viewing the Monitor tab (zero idle overhead), supporting multi-display switching, quality presets, View-Only accidental touch guard, and instant snapshots.
 
-4. IPTV & Television Channel Tuning:
-• Dual-tower CH+/- and VOL+/- stepping controls for classic TV watching;
-• Instant-play shortcuts for favorite TV channels;
-• Numeric keypad channel dialing and convenient EPG guide access.
+4. Apple TV Hardware Remote, TV Tuning & Presentation Whiteboard:
+• Native Apple TV directional wheel with tactile haptics, playback island, Home/Menu/Sleep keys, and Wake-on-LAN support;
+• Dual-tower CH+/- & VOL+/- classic television controls and numeric keypad dialing;
+• Business presentation slide turners and an interactive multi-color drawing whiteboard.
 
-5. PDF Presentation & Live Drawing Whiteboard:
-• Large slide turners and first/last page jumping for confident presentation control;
-• On-screen laser pointer and real-time live drawing whiteboard with multi-color palette and undo support.
+5. Standalone Apple Watch Companion & Hardware Hub:
+• Wrist D-pad navigation, Digital Crown smooth web/document scrolling, 6-axis motion air mouse, and standalone media volume controls managed neatly inside the dedicated Watch & Hardware Hub subpage.
 
-6. Large Screen Browser Touchpad & Edge AI Assistant:
-• High-precision dampening touchpad and floating cursor for smart TV browsers;
-• On-device MLX local LLM assistant offering 100% private, offline TV guidance and Q&A.
-
-[Seamless Local Connectivity]
-• Instant Bonjour zero-configuration discovery over local Wi-Fi;
-• Fully functional offline demo mode allows testing all controls and haptics without external hardware;
-• Privacy-first architecture: No ads, no in-app purchases, no subscriptions, zero data collection.
+[Privacy & Safety First]
+• Direct monitor touch injection and sensitive power actions (sleep, restart, shutdown) stay locked behind explicit desktop toggles by default;
+• Pure local LAN communication with zero ads, zero subscriptions, no user login required, and zero personal data collection.
 
 [Trademark & Compatibility Notice]
-• This app is an independent third-party utility designed for smart screens and computers;
-• Apple TV, Mac, macOS, Apple Watch, iPhone, AirPlay, and Digital Crown are trademarks of Apple Inc., registered in the U.S. and other countries and regions. This application and its developers are not affiliated with, endorsed by, or sponsored by Apple Inc.
+• This application is an independent third-party utility designed for cross-device control and productivity;
+• Apple TV, Mac, macOS, Apple Watch, iPhone, Bonjour, Keynote, and Digital Crown are trademarks of Apple Inc., registered in the U.S. and other countries and regions. This application and its developers are not affiliated with, endorsed by, or sponsored by Apple Inc.
