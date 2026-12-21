@@ -1300,6 +1300,24 @@ final class HSBWatchCompanionUITests: XCTestCase {
         // 验证点击 5 个按钮后依然留在遥控控制台，绝未退回到桌面或退出应用
         XCTAssertTrue(app.buttons["web_back_button"].exists, "点击网页按键后遥控台被异常关闭")
         XCTAssertTrue(app.buttons["web_home_button"].exists, "点击网页主页键被错误当成tvOS桌面退出")
+
+        // 6.1 验证触控板中已集成的系统遥控按键（返回、桌面、确定、播放、输入、静音）均可见且可交互
+        let integratedSystemButtons: [(id: String, name: String)] = [
+            ("touchpad_sys_menu_button", "返回"),
+            ("touchpad_sys_ok_button", "确定"),
+            ("touchpad_sys_play_button", "播放"),
+            ("touchpad_sys_mute_button", "静音"),
+            ("touchpad_sys_volup_button", "音量加"),
+            ("touchpad_sys_voldown_button", "音量减"),
+            ("touchpad_sys_home_button", "桌面")
+        ]
+        for (id, name) in integratedSystemButtons {
+            let sysBtn = app.buttons[id]
+            XCTAssertTrue(sysBtn.waitForExistence(timeout: 3.0), "触控集成的系统按键 [\(name)] (\(id)) 未显示")
+            XCTAssertTrue(sysBtn.isHittable, "触控集成的系统按键 [\(name)] (\(id)) 不可点击")
+            sysBtn.tap()
+            Thread.sleep(forTimeInterval: 0.25)
+        }
         captureStepScreenshot("interactive_04_web_nav_buttons_verified")
 
         // 7. 安全返回主页并断言平稳

@@ -22,6 +22,7 @@ public protocol DualModeRemoteCoordinatorProtocol: AnyObject {
     
     // 触控板与微操
     func sendCursorPan(dx: CGFloat, dy: CGFloat)
+    func endCursorPanSession()
     func sendTap(mode: Int, point: CGPoint?)
     func sendScroll(dx: CGFloat, dy: CGFloat)
     func sendDrag(state: DragState, dx: CGFloat, dy: CGFloat)
@@ -62,4 +63,6 @@ public extension DualModeRemoteCoordinatorProtocol {
     func sendLongPressSelect() {
         sendLongPressSelect(duration: 0.8)
     }
+
+    func endCursorPanSession() {}
 }

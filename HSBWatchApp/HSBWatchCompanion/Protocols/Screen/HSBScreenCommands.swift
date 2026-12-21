@@ -51,8 +51,8 @@ public enum HSBScreenCommand {
         case .pan(let dx, let dy):
             return [
                 "action": "mac_pan",
-                "dx": Double(dx * HSBRemoteConstants.cursorScale),
-                "dy": Double(dy * HSBRemoteConstants.cursorScale)
+                "dx": Double(dx * HSBRemoteConstants.browserCursorScale),
+                "dy": Double(dy * HSBRemoteConstants.browserCursorScale)
             ]
             
         case .tap(let mode, let point):
@@ -69,8 +69,8 @@ public enum HSBScreenCommand {
         case .scroll(let dx, let dy):
             return [
                 "action": "mac_scroll",
-                "dx": Double(dx * HSBRemoteConstants.scrollScale),
-                "dy": Double(dy * HSBRemoteConstants.scrollScale)
+                "dx": Double(dx * HSBRemoteConstants.browserScrollScale),
+                "dy": Double(dy * HSBRemoteConstants.browserScrollScale)
             ]
             
         case .drag(let state, let dx, let dy):

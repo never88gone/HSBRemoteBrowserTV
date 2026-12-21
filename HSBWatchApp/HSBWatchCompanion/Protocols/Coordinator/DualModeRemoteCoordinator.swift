@@ -561,8 +561,20 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         router.sendSelect(action: action)
     }
     
+    public var isTouchpadSystemOverride: Bool {
+        router.isTouchpadSystemOverride
+    }
+
+    public func setTouchpadSystemOverride(_ enabled: Bool) {
+        router.setTouchpadSystemOverride(enabled)
+    }
+
     public func sendCursorPan(dx: CGFloat, dy: CGFloat) {
         router.sendCursorPan(dx: dx, dy: dy)
+    }
+
+    public func endCursorPanSession() {
+        router.endCursorPanSession()
     }
     
     public func sendTap(mode: Int = 1, point: CGPoint? = nil) {
@@ -662,6 +674,11 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     }
     
     public func launchApp(bundleID: String, url: String? = nil, completion: ((Bool) -> Void)? = nil) {
+        let isSelfScreenApp = bundleID.localizedCaseInsensitiveContains("hsbtvbrowser")
+            || bundleID.localizedCaseInsensitiveContains("thltv")
+            || bundleID.localizedCaseInsensitiveContains("thlbrowser")
+            || bundleID.localizedCaseInsensitiveContains("thlpdf")
+        router.setTouchpadSystemOverride(!isSelfScreenApp)
         if nativeClient.isConnected {
             nativeClient.launchApp(bundleID: bundleID, url: url) { success in
                 DispatchQueue.main.async {

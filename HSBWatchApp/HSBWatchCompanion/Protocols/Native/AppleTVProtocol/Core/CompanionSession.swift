@@ -203,6 +203,11 @@ public final class CompanionSession {
         sendEncrypted(OPACK.encodeTouchEvent(x: x, y: y, phase: phase, txn: txn, nanoseconds: ns))
     }
 
+    public func sendTouchStop() {
+        let txn = nextTxn()
+        sendEncrypted(OPACK.encodeTouchStop(txn: txn))
+    }
+
     // MARK: - Text Input
 
     public func sendText(_ text: String, completion: @escaping (Error?) -> Void) {

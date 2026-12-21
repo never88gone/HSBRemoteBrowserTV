@@ -10,9 +10,106 @@
 import SwiftUI
 import UIKit
 
+/// 触控板灵敏度档位，区分桌面标准模式与大屏浏览器精密阻尼模式。
+public enum TouchpadSensitivityProfile: Sendable, Equatable {
+    case standard
+    case browserPrecision
+}
+
+/// 触控板运动曲线与惯性参数计算器（纯函数实现，便于精确调校与测试验证）。
+public enum TouchpadMotionShaper {
+    public enum AxisKind: Sendable {
+        case pan
+        case scroll
+    }
+
+    public struct InertiaConfig: Sendable, Equatable {
+        public let speedThreshold: CGFloat
+        public let velocityScale: CGFloat
+        public let totalSteps: Int
+        public let stepDecay: CGFloat
+
+        public init(speedThreshold: CGFloat, velocityScale: CGFloat, totalSteps: Int, stepDecay: CGFloat) {
+            self.speedThreshold = speedThreshold
+            self.velocityScale = velocityScale
+            self.totalSteps = totalSteps
+            self.stepDecay = stepDecay
+        }
+    }
+
+    /// 对单帧手势增量应用灵敏度与非线性速度响应曲线。
+    public static func shapeDelta(
+        dx: CGFloat,
+        dy: CGFloat,
+        kind: AxisKind,
+        profile: TouchpadSensitivityProfile
+    ) -> (CGFloat, CGFloat) {
+        guard profile == .browserPrecision else {
+            return (dx, dy)
+        }
+        let magnitude = hypot(dx, dy)
+        guard magnitude > 0 else {
+            return (0, 0)
+        }
+        let gain: CGFloat
+        switch kind {
+        case .pan:
+            if magnitude <= 2.5 {
+                gain = 0.62
+            } else if magnitude <= 12.0 {
+                let ratio = (magnitude - 2.5) / 9.5
+                gain = 0.62 + ratio * (1.00 - 0.62)
+            } else {
+                gain = min(1.38, 1.00 + (magnitude - 12.0) * 0.025)
+            }
+        case .scroll:
+            if magnitude <= 10.0 {
+                gain = 0.68
+            } else {
+                gain = min(0.95, 0.68 + (magnitude - 10.0) * 0.015)
+            }
+        }
+        return (dx * gain, dy * gain)
+    }
+
+    /// 返回不同场景与手势类型对应的抬手惯性衰减参数。
+    public static func inertiaConfig(
+        isTwoFinger: Bool,
+        profile: TouchpadSensitivityProfile
+    ) -> InertiaConfig {
+        switch profile {
+        case .standard:
+            return InertiaConfig(
+                speedThreshold: 100.0,
+                velocityScale: 0.35,
+                totalSteps: 8,
+                stepDecay: 0.85
+            )
+        case .browserPrecision:
+            if isTwoFinger {
+                return InertiaConfig(
+                    speedThreshold: 280.0,
+                    velocityScale: 0.14,
+                    totalSteps: 5,
+                    stepDecay: 0.78
+                )
+            }
+            return InertiaConfig(
+                speedThreshold: 260.0,
+                velocityScale: 0.18,
+                totalSteps: 6,
+                stepDecay: 0.80
+            )
+        }
+    }
+}
+
 public struct ModernTouchpadView: View {
     public var isFullScreen: Binding<Bool>?
+    public var sensitivityProfile: TouchpadSensitivityProfile
+    public var idleHintText: String?
     public var onPan: ((CGFloat, CGFloat) -> Void)?
+    public var onPanEnded: (() -> Void)?
     public var onTap: ((Int, CGPoint?) -> Void)?
     public var onLongPress: ((CGPoint) -> Void)?
     public var onScroll: ((CGFloat, CGFloat) -> Void)?
@@ -38,7 +135,10 @@ public struct ModernTouchpadView: View {
     
     public init(
         isFullScreen: Binding<Bool>? = nil,
+        sensitivityProfile: TouchpadSensitivityProfile = .standard,
+        idleHintText: String? = nil,
         onPan: ((CGFloat, CGFloat) -> Void)? = nil,
+        onPanEnded: (() -> Void)? = nil,
         onTap: ((Int, CGPoint?) -> Void)? = nil,
         onLongPress: ((CGPoint) -> Void)? = nil,
         onScroll: ((CGFloat, CGFloat) -> Void)? = nil,
@@ -46,7 +146,10 @@ public struct ModernTouchpadView: View {
         onZoom: ((CGFloat) -> Void)? = nil
     ) {
         self.isFullScreen = isFullScreen
+        self.sensitivityProfile = sensitivityProfile
+        self.idleHintText = idleHintText
         self.onPan = onPan
+        self.onPanEnded = onPanEnded
         self.onTap = onTap
         self.onLongPress = onLongPress
         self.onScroll = onScroll
@@ -207,27 +310,39 @@ public struct ModernTouchpadView: View {
         } else if isTouching {
             return "单指光标微操中"
         } else {
-            return "单指滑动光标 · 长按拖拽 · 双指无级滚动"
+            return idleHintText ?? "单指滑动光标 · 轻点确认 · 双指滚动或返回"
         }
     }
     
     // MARK: - Handlers
     private func handleOneFingerPan(dx: CGFloat, dy: CGFloat) {
         isInTwoFingerScroll = false
-        virtualX += dx
-        virtualY += dy
+        let (shapedDx, shapedDy) = TouchpadMotionShaper.shapeDelta(
+            dx: dx,
+            dy: dy,
+            kind: .pan,
+            profile: sensitivityProfile
+        )
+        virtualX += shapedDx
+        virtualY += shapedDy
         if virtualX < 0 || virtualX > 1000 || virtualY < 0 || virtualY > 1000 {
             virtualX = 500.0
             virtualY = 500.0
         }
-        onPan?(dx, dy)
+        onPan?(shapedDx, shapedDy)
     }
     
     private func handleTwoFingerPan(dx: CGFloat, dy: CGFloat) {
         isInTwoFingerScroll = true
+        let (shapedDx, shapedDy) = TouchpadMotionShaper.shapeDelta(
+            dx: dx,
+            dy: dy,
+            kind: .scroll,
+            profile: sensitivityProfile
+        )
         // 修正滚动方向：双指下滑(dy>0)驱动大屏页面向下滚动(scrollBy 0, +dy)；双指上滑(dy<0)向上滚动
         // 双指右滑(dx>0)向右滚动；双指左滑(dx<0)向左滚动，与大屏视野和遥控直觉完全保持同向一致
-        onScroll?(dx, dy)
+        onScroll?(shapedDx, shapedDy)
     }
     
     private func handlePanEnded(location: CGPoint, vx: CGFloat, vy: CGFloat, isTwoFinger: Bool) {
@@ -236,28 +351,32 @@ public struct ModernTouchpadView: View {
         velocityX = vx
         velocityY = vy
         
+        let config = TouchpadMotionShaper.inertiaConfig(isTwoFinger: isTwoFinger, profile: sensitivityProfile)
         let speed = hypot(vx, vy)
-        if speed > 100.0 {
-            // 抬手触发 8 阶二次缓出惯性平滑滑动
-            startQuadEaseOutInertia(isTwoFinger: isTwoFinger)
+        if speed > config.speedThreshold {
+            // 抬手触发二次缓出惯性平滑滑动（浏览器模式提高阈值并收敛冲量，防止微操飘移）
+            startQuadEaseOutInertia(isTwoFinger: isTwoFinger, config: config)
+        } else {
+            onPanEnded?()
         }
         isInTwoFingerScroll = false
     }
     
-    // MARK: - 8 阶二次缓出惯性滑动算法 (Quad Ease-Out Glide)
-    private func startQuadEaseOutInertia(isTwoFinger: Bool) {
+    // MARK: - 二次缓出惯性滑动算法 (Quad Ease-Out Glide)
+    private func startQuadEaseOutInertia(isTwoFinger: Bool, config: TouchpadMotionShaper.InertiaConfig) {
         stopInertia()
         
         var step = 0
-        let totalSteps = 8
-        var currentVx = velocityX * 0.35
-        var currentVy = velocityY * 0.35
+        let totalSteps = config.totalSteps
+        var currentVx = velocityX * config.velocityScale
+        var currentVy = velocityY * config.velocityScale
         
         inertiaTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { timer in
             step += 1
             if step > totalSteps || (abs(currentVx) < 1.0 && abs(currentVy) < 1.0) {
                 timer.invalidate()
                 inertiaTimer = nil
+                onPanEnded?()
                 return
             }
             
@@ -272,16 +391,20 @@ public struct ModernTouchpadView: View {
                 onPan?(stepDx, stepDy)
             }
             
-            currentVx *= 0.85
-            currentVy *= 0.85
+            currentVx *= config.stepDecay
+            currentVy *= config.stepDecay
         }
     }
     
     private func stopInertia() {
+        let wasRunning = inertiaTimer != nil
         inertiaTimer?.invalidate()
         inertiaTimer = nil
         velocityX = 0
         velocityY = 0
+        if wasRunning {
+            onPanEnded?()
+        }
     }
 }
 

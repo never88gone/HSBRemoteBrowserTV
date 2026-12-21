@@ -151,8 +151,12 @@ public struct HSBRemoteConstants {
     public static let desktopDefaultStreamPort: UInt16 = 56891
     
     // Scale & Tuning Constants
+    // 桌面端默认缩放（DesktopHostClient 基于 cursorScale * 0.48 做电脑指针映射）
     public static let cursorScale: CGFloat = 5.5
     public static let scrollScale: CGFloat = 3.0
+    // 大屏浏览器专用缩放：抑制单指微操过冲与网页滚轮一滑飞屏
+    public static let browserCursorScale: CGFloat = 2.35
+    public static let browserScrollScale: CGFloat = 1.0
     
     // Touchpad Dimensions
     public static let virtualSpaceSize: CGFloat = 1000.0

@@ -424,6 +424,11 @@ public final class AppleTVNativeClient: NSObject {
         session.sendTouchEvent(x: Double(point.x), y: Double(point.y), phase: phase)
         completion?(true)
     }
+
+    public func sendTouchStop() {
+        guard let session = self.session, self.isConnected else { return }
+        session.sendTouchStop()
+    }
     
     public func sendSwipe(_ direction: SwipeDirection, completion: ((Bool) -> Void)? = nil) {
         guard let session = self.session, self.isConnected else {
