@@ -2,9 +2,10 @@
 //  ModernTouchpadView.swift
 //  HSBWatchCompanion
 //
-//  基于 UIKit 高精度手势引擎实现的现代化仿 Mac 触控板。
+//  基于 UIKit 高精度手势引擎实现的现代化仿 MacBook 触控板。
 //  精准分离：单指滑动光标 (onPan)、双指无级滚动页面 (onScroll / mac_scroll)、
-//  单指轻点 (单击)、双指轻点 (右键/菜单)、双指捏合缩放 (onZoom) 与 8 阶物理惯性平滑衰减。
+//  单指轻点 (单击)、双指轻点 (返回/右键)、双指捏合缩放 (onZoom)、
+//  三指轻扫 (后退/前进/回桌面/展开菜单)、三指轻点 (播放/暂停) 与物理惯性平滑衰减。
 //
 
 import SwiftUI
@@ -104,6 +105,14 @@ public enum TouchpadMotionShaper {
     }
 }
 
+/// 三指轻扫方向（对齐 MacBook 触控板多指导航手势）
+public enum TouchpadThreeFingerSwipeDirection: Sendable, Equatable {
+    case left
+    case right
+    case up
+    case down
+}
+
 public struct ModernTouchpadView: View {
     public var isFullScreen: Binding<Bool>?
     public var sensitivityProfile: TouchpadSensitivityProfile
@@ -115,6 +124,8 @@ public struct ModernTouchpadView: View {
     public var onScroll: ((CGFloat, CGFloat) -> Void)?
     public var onDrag: ((DragState, CGFloat, CGFloat) -> Void)?
     public var onZoom: ((CGFloat) -> Void)?
+    public var onThreeFingerSwipe: ((TouchpadThreeFingerSwipeDirection) -> Void)?
+    public var onThreeFingerTap: (() -> Void)?
     
     // 虚拟 1000x1000 空间坐标
     @State private var virtualX: CGFloat = 500.0
@@ -128,6 +139,9 @@ public struct ModernTouchpadView: View {
     @State private var inertiaTimer: Timer? = nil
     @State private var lastTouchLocation: CGPoint? = nil
     @State private var isTouching: Bool = false
+    @State private var transientHudText: String? = nil
+    @State private var transientHudIcon: String? = nil
+    @State private var hudDismissWorkItem: DispatchWorkItem? = nil
     
     private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
     private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
@@ -143,7 +157,9 @@ public struct ModernTouchpadView: View {
         onLongPress: ((CGPoint) -> Void)? = nil,
         onScroll: ((CGFloat, CGFloat) -> Void)? = nil,
         onDrag: ((DragState, CGFloat, CGFloat) -> Void)? = nil,
-        onZoom: ((CGFloat) -> Void)? = nil
+        onZoom: ((CGFloat) -> Void)? = nil,
+        onThreeFingerSwipe: ((TouchpadThreeFingerSwipeDirection) -> Void)? = nil,
+        onThreeFingerTap: (() -> Void)? = nil
     ) {
         self.isFullScreen = isFullScreen
         self.sensitivityProfile = sensitivityProfile
@@ -155,6 +171,8 @@ public struct ModernTouchpadView: View {
         self.onScroll = onScroll
         self.onDrag = onDrag
         self.onZoom = onZoom
+        self.onThreeFingerSwipe = onThreeFingerSwipe
+        self.onThreeFingerTap = onThreeFingerTap
     }
     
     public var body: some View {
@@ -178,17 +196,40 @@ public struct ModernTouchpadView: View {
                     )
                     .shadow(color: Color.black.opacity(0.15), radius: 12, x: 0, y: 6)
                 
-                // 触控微操视觉参考线与提示
+                // 触控微操视觉参考线与手势瞬间浮层反馈 (HUD)
                 VStack(spacing: 8) {
-                    Image(systemName: isInTwoFingerScroll ? "arrow.up.and.down" : "cursorarrow.motionlines")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundColor(isInTwoFingerScroll ? Color.accentColor : Color.primary.opacity(0.35))
-                        .animation(.easeInOut(duration: 0.15), value: isInTwoFingerScroll)
-                    
-                    Text(touchpadStatusText)
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundColor(isInTwoFingerScroll ? Color.accentColor : Color.primary.opacity(0.4))
+                    if let hudText = transientHudText {
+                        HStack(spacing: 6) {
+                            if let icon = transientHudIcon {
+                                Image(systemName: icon)
+                                    .font(.system(size: 14, weight: .bold))
+                            }
+                            Text(hudText)
+                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule()
+                                .fill(Color.black.opacity(0.62))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                        )
+                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                    } else {
+                        Image(systemName: isInTwoFingerScroll ? "arrow.up.and.down" : "cursorarrow.motionlines")
+                            .font(.system(size: 28, weight: .light))
+                            .foregroundColor(isInTwoFingerScroll ? Color.accentColor : Color.primary.opacity(0.32))
+                            .animation(.easeInOut(duration: 0.15), value: isInTwoFingerScroll)
+                        
+                        Text(touchpadStatusText)
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .foregroundColor(isInTwoFingerScroll ? Color.accentColor : Color.primary.opacity(0.4))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
+                    }
                 }
+                .animation(.spring(response: 0.24, dampingFraction: 0.82), value: transientHudText)
                 
                 // 触控点动态指示器
                 if isTouching, let loc = lastTouchLocation {
@@ -216,7 +257,27 @@ public struct ModernTouchpadView: View {
                     },
                     onTwoFingerTap: { pt in
                         lightHaptic.impactOccurred()
+                        showTransientHud("返回", icon: "arrow.uturn.backward")
                         onTap?(3, pt)
+                    },
+                    onThreeFingerSwipe: { direction in
+                        mediumHaptic.impactOccurred()
+                        switch direction {
+                        case .right:
+                            showTransientHud("网页后退", icon: "chevron.backward")
+                        case .left:
+                            showTransientHud("网页前进", icon: "chevron.forward")
+                        case .up:
+                            showTransientHud("回到桌面", icon: "house.fill")
+                        case .down:
+                            showTransientHud("展开菜单", icon: "line.3.horizontal")
+                        }
+                        onThreeFingerSwipe?(direction)
+                    },
+                    onThreeFingerTap: {
+                        mediumHaptic.impactOccurred()
+                        showTransientHud("播放 / 暂停", icon: "playpause.fill")
+                        onThreeFingerTap?()
                     },
                     onLongPress: { pt in
                         if let onLongPress = onLongPress {
@@ -256,6 +317,7 @@ public struct ModernTouchpadView: View {
                         }
                     }
                 )
+                .accessibilityIdentifier("web_touchpad_surface")
                 
                 // 右上角全屏触控切换按钮 (置于手势层上方，确保点击即刻触发全屏/退出全屏)
                 if let fullScreenBinding = isFullScreen {
@@ -396,6 +458,18 @@ public struct ModernTouchpadView: View {
         }
     }
     
+    private func showTransientHud(_ text: String, icon: String? = nil) {
+        hudDismissWorkItem?.cancel()
+        transientHudIcon = icon
+        transientHudText = text
+        let work = DispatchWorkItem {
+            transientHudText = nil
+            transientHudIcon = nil
+        }
+        hudDismissWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.72, execute: work)
+    }
+    
     private func stopInertia() {
         let wasRunning = inertiaTimer != nil
         inertiaTimer?.invalidate()
@@ -415,6 +489,8 @@ private struct NativeTouchpadGestureOverlay: UIViewRepresentable {
     var onPanEnded: (CGPoint, CGFloat, CGFloat, Bool) -> Void
     var onOneFingerTap: (CGPoint) -> Void
     var onTwoFingerTap: (CGPoint) -> Void
+    var onThreeFingerSwipe: ((TouchpadThreeFingerSwipeDirection) -> Void)?
+    var onThreeFingerTap: (() -> Void)?
     var onLongPress: (CGPoint) -> Void
     var onDrag: ((DragState, CGFloat, CGFloat) -> Void)?
     var onZoom: (CGFloat) -> Void
@@ -463,8 +539,36 @@ private struct NativeTouchpadGestureOverlay: UIViewRepresentable {
         // 6. 单指长按与拖拽 (0.35s 快速触觉响应，锁定拖动目标)
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         longPress.minimumPressDuration = 0.35
+        longPress.numberOfTouchesRequired = 1
         longPress.delegate = context.coordinator
         view.addGestureRecognizer(longPress)
+        
+        // 7. 三指轻扫（MacBook 风格多指手势：右滑后退 / 左滑前进 / 上滑回桌面 / 下滑开菜单）
+        let threeSwipeConfigs: [(UISwipeGestureRecognizer.Direction, Selector)] = [
+            (.left, #selector(Coordinator.handleThreeFingerSwipeLeft(_:))),
+            (.right, #selector(Coordinator.handleThreeFingerSwipeRight(_:))),
+            (.up, #selector(Coordinator.handleThreeFingerSwipeUp(_:))),
+            (.down, #selector(Coordinator.handleThreeFingerSwipeDown(_:)))
+        ]
+        var threeSwipes: [UISwipeGestureRecognizer] = []
+        for (direction, selector) in threeSwipeConfigs {
+            let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: selector)
+            swipe.numberOfTouchesRequired = 3
+            swipe.direction = direction
+            swipe.delegate = context.coordinator
+            view.addGestureRecognizer(swipe)
+            threeSwipes.append(swipe)
+        }
+        
+        // 8. 三指轻点（播放 / 暂停）
+        let threeFingerTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleThreeFingerTap(_:)))
+        threeFingerTap.numberOfTapsRequired = 1
+        threeFingerTap.numberOfTouchesRequired = 3
+        threeFingerTap.delegate = context.coordinator
+        for swipe in threeSwipes {
+            threeFingerTap.require(toFail: swipe)
+        }
+        view.addGestureRecognizer(threeFingerTap)
         
         return view
     }
@@ -513,6 +617,7 @@ private struct NativeTouchpadGestureOverlay: UIViewRepresentable {
         }
         
         @objc func handleTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
+            if recognizer.numberOfTouches > 2 { return }
             guard let view = recognizer.view else { return }
             let loc = recognizer.location(in: view)
             
@@ -543,6 +648,31 @@ private struct NativeTouchpadGestureOverlay: UIViewRepresentable {
             guard let view = recognizer.view else { return }
             let loc = recognizer.location(in: view)
             parent.onTwoFingerTap(loc)
+        }
+        
+        @objc func handleThreeFingerSwipeLeft(_ recognizer: UISwipeGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            parent.onThreeFingerSwipe?(.left)
+        }
+        
+        @objc func handleThreeFingerSwipeRight(_ recognizer: UISwipeGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            parent.onThreeFingerSwipe?(.right)
+        }
+        
+        @objc func handleThreeFingerSwipeUp(_ recognizer: UISwipeGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            parent.onThreeFingerSwipe?(.up)
+        }
+        
+        @objc func handleThreeFingerSwipeDown(_ recognizer: UISwipeGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            parent.onThreeFingerSwipe?(.down)
+        }
+        
+        @objc func handleThreeFingerTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            parent.onThreeFingerTap?()
         }
         
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {

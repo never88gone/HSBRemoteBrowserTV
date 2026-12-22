@@ -463,6 +463,12 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         beginBrowsingServices(clearExisting: true)
     }
     
+    public func removeObserver(observerId: String) {
+        discoveryLock.lock()
+        observers.removeValue(forKey: observerId)
+        discoveryLock.unlock()
+    }
+    
     @objc public func stopScanning() {
         companionBrowser?.stop()
         companionBrowser = nil

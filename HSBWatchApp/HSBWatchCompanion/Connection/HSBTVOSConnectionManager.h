@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, readonly, nullable) nw_endpoint_t currentEndpoint;
 @property (nonatomic, readonly) BOOL isAppInBackground;
 @property (nonatomic, readonly) BOOL isReconnecting;
+@property (nonatomic, readonly) BOOL isPairingInProgress;
 
 + (instancetype)sharedManager;
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)pairedTVRecords;

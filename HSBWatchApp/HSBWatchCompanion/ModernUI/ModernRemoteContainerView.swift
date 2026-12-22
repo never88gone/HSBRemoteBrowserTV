@@ -448,26 +448,36 @@ public struct ModernRemoteContainerView: View {
     }
     
     private func startNativeAppleTVAutoConnect() {
-        guard !DualModeRemoteCoordinator.shared.isAnyNativeConnected,
-              !DualModeRemoteCoordinator.shared.isAnyNativePairing,
-              !DualModeRemoteCoordinator.shared.isAnyNativeConnecting,
-              !DualModeRemoteCoordinator.shared.isCurrentTargetMac,
-              !DualModeRemoteCoordinator.shared.isCurrentTargetDesktopHost else { return }
+        let coord = DualModeRemoteCoordinator.shared
+        guard !coord.isAnyNativeConnected,
+              !coord.isAnyNativePairing,
+              !coord.isAnyNativeConnecting,
+              !coord.isCurrentTargetMac,
+              !coord.isCurrentTargetDesktopHost else { return }
         
-        if DualModeRemoteCoordinator.shared.isCurrentTargetNativeAndroidTV,
-           !DualModeRemoteCoordinator.shared.currentTargetHost.isEmpty {
-            let host = DualModeRemoteCoordinator.shared.currentTargetHost
-            let name = DualModeRemoteCoordinator.shared.currentTargetDeviceName
+        if coord.isCurrentTargetNativeAndroidTV,
+           !coord.currentTargetHost.isEmpty {
+            let host = coord.currentTargetHost
+            let name = coord.currentTargetDeviceName
             NSLog("[ModernRemote] Reconnecting to Android TV target: %@ at %@", name, host)
-            DualModeRemoteCoordinator.shared.connectToAndroidNative(host: host, deviceName: name)
+            coord.connectToAndroidNative(host: host, deviceName: name)
+            return
+        }
+        
+        // 若当前已通过扫码或 56789 专线连上（或正在配对握手中）特定大屏，禁止扫描局域网其他电视反客为主覆盖当前目标
+        if coord.isScreenPairingOrConnected {
+            NSLog("[ModernRemote] Active screen channel locked on %@ (%@); skipping unrelated LAN TV auto-connect.", coord.currentTargetDeviceName, coord.currentTargetHost)
             return
         }
         
         NSLog("[ModernRemote] Starting TV hardware discovery...")
         HSBAppleTVDiscovery.shared.startScanning(observerId: "remoteContainer") { devices in
-            guard !DualModeRemoteCoordinator.shared.isAnyNativeConnected,
-                  !DualModeRemoteCoordinator.shared.isAnyNativePairing,
-                  !DualModeRemoteCoordinator.shared.isCurrentTargetMac else { return }
+            let currentCoord = DualModeRemoteCoordinator.shared
+            guard !currentCoord.isAnyNativeConnected,
+                  !currentCoord.isAnyNativePairing,
+                  !currentCoord.isCurrentTargetMac,
+                  !currentCoord.isCurrentTargetDesktopHost,
+                  !currentCoord.isScreenPairingOrConnected else { return }
             
             // 过滤非 Mac 终端的电视硬件设备
             let tvCandidates = devices.filter { !$0.isMacDevice }
@@ -475,14 +485,14 @@ public struct ModernRemoteContainerView: View {
             
             // 仅对已有配对凭据的设备发起自动重连
             if let pairedApple = tvCandidates.first(where: {
-                $0.isNativeAppleTV && DualModeRemoteCoordinator.shared.nativeClient.credentialStore.hasCredentials(for: $0.name)
+                $0.isNativeAppleTV && currentCoord.nativeClient.credentialStore.hasCredentials(for: $0.name)
             }) {
                 NSLog("[ModernRemote] Auto-discovered paired Apple TV: %@, reconnecting", pairedApple.name)
                 HSBModernRemoteBridge.connectToDiscoveredDevice(pairedApple) { success, err in
                     NSLog("[ModernRemote] Apple TV connection result: success=%d, error=%@", success ? 1 : 0, err ?? "nil")
                 }
             } else if let pairedAndroid = tvCandidates.first(where: {
-                $0.isNativeAndroidTV && DualModeRemoteCoordinator.shared.androidClient.certificateManager.isPaired(deviceKey: $0.name)
+                $0.isNativeAndroidTV && currentCoord.androidClient.certificateManager.isPaired(deviceKey: $0.name)
             }) {
                 NSLog("[ModernRemote] Auto-discovered paired Android TV: %@, reconnecting", pairedAndroid.name)
                 HSBModernRemoteBridge.connectToDiscoveredDevice(pairedAndroid) { success, err in

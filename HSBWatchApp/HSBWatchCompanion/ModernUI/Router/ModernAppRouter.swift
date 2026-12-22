@@ -250,7 +250,7 @@ public final class HSBAppRouter: ObservableObject {
                     case "down": legacyMgr.sendSimulateAction(.down)
                     case "select", "enter", "ok": legacyMgr.sendSimulateAction(.select)
                     case "menu", "back": legacyMgr.sendSimulateAction(.menu)
-                    case "play", "pause", "playpause": legacyMgr.sendSimulateAction(.play)
+                    case "play", "pause", "playpause", "play_pause": legacyMgr.sendSimulateAction(.play)
                     case "forward", "seek_forward": legacyMgr.sendSimulateAction(.seekForward)
                     case "backward", "seek_backward": legacyMgr.sendSimulateAction(.seekBackward)
                     case "volume_up": legacyMgr.sendSimulateAction(.volumeUp)
@@ -309,10 +309,23 @@ public final class HSBAppRouter: ObservableObject {
                     HSBRemotePayloadKeyAction: HSBRemoteSimulateAction.macTap,
                     HSBRemotePayloadKeyMode: modeVal
                 ])
+            case "back":
+                legacyMgr.sendSimulateAction(.pageBack)
+            case "forward":
+                legacyMgr.sendSimulateAction(.pageForward)
             case "reload":
                 legacyMgr.sendSimulateAction(.pageReload)
             case "home":
                 legacyMgr.sendSimulateAction(.pageHome)
+            case "zoom":
+                let scaleVal = Double(query("scale") ?? "1.2") ?? 1.2
+                legacyMgr.sendPayload([HSBRemotePayloadKeyAction: "zoom", "scale": scaleVal])
+            case "show_menu", "menu":
+                legacyMgr.sendPayload([HSBRemotePayloadKeyAction: "show_menu"])
+            case "cursor_mode":
+                legacyMgr.sendPayload([HSBRemotePayloadKeyAction: "cursor_mode"])
+            case "open_player":
+                legacyMgr.sendPayload([HSBRemotePayloadKeyAction: "open_player"])
             case "eval", "js" where !scriptVal.isEmpty:
                 legacyMgr.sendSimulateAction(.executeJS, withParams: [HSBRemotePayloadKeyScript: scriptVal])
             default:

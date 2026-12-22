@@ -643,6 +643,15 @@ public final class RemoteCommandRouter {
     
     /// 发送系统按键真实长按手势（按下并持续 duration 秒后自动松开，tvOS 原生支持长按响应）
     public func sendLongPressKey(_ key: SystemKey, duration: TimeInterval = 0.8) {
+        if key == .playPause && shouldRouteTouchpadToScreen {
+            if isDirectScreenConnected {
+                screenClient.send(command: .raw(payload: ["action": "open_player"]))
+                return
+            } else if isLegacyScreenConnected {
+                HSBTVOSConnectionManager.shared().sendPayload(["action": "open_player"])
+                return
+            }
+        }
         sendSystemKey(key, action: .press)
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             self?.sendSystemKey(key, action: .release)
@@ -700,6 +709,28 @@ public final class RemoteCommandRouter {
             case .home:
                 nativeClient.sendSystemKey(.home)
             }
+        }
+    }
+    
+    /// 打开糖葫芦浏览器菜单（首页展开侧边栏：输入网址/搜索/扫码；网页打开高级菜单：翻译/字号/分辨率/UA/清缓存/退出）
+    public func sendBrowserMenu() {
+        if isDirectScreenConnected {
+            screenClient.send(command: .raw(payload: ["action": "show_menu"]))
+        } else if isLegacyScreenConnected {
+            HSBTVOSConnectionManager.shared().sendPayload(["action": "show_menu"])
+        } else if androidClient.isConnected {
+            androidClient.sendSystemKey(.playPause, action: .tap)
+        } else if nativeClient.isConnected {
+            nativeClient.sendSystemKey(.playPause, action: .tap)
+        }
+    }
+    
+    /// 打开糖葫芦浏览器光标模式选择器（点击 / 滚动 / 触控 / 拖拽 / 强力点击 / 原生点击）
+    public func sendCursorModePicker() {
+        if isDirectScreenConnected {
+            screenClient.send(command: .raw(payload: ["action": "cursor_mode"]))
+        } else if isLegacyScreenConnected {
+            HSBTVOSConnectionManager.shared().sendPayload(["action": "cursor_mode"])
         }
     }
 }

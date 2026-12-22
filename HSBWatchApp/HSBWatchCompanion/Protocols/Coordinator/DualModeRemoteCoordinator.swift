@@ -76,6 +76,13 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         return isMatchingLegacyScreenTarget(name: currentTargetDeviceName, host: currentTargetHost)
     }
     
+    /// 当前是否正在进行或已建立大屏 56789 通道（扫码配对握手期间禁止被后台缓存电视抢占）
+    public var isScreenPairingOrConnected: Bool {
+        guard !isCurrentTargetMac, !isCurrentTargetDesktopHost else { return false }
+        let legacyMgr = HSBTVOSConnectionManager.shared()
+        return isActiveTargetScreenConnected || legacyMgr.isConnected || legacyMgr.isPairingInProgress
+    }
+    
     /// 统一精准判断当前是否已经连上指定设备
     public func isConnected(to device: HSBDiscoveredAppleTV) -> Bool {
         if device.isDesktopHost {
@@ -119,6 +126,9 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     ) {
         isSwitchingTarget = true
         defer { isSwitchingTarget = false }
+        
+        HSBAppleTVDiscovery.shared.removeObserver(observerId: "coordinator")
+        HSBAppleTVDiscovery.shared.removeObserver(observerId: "remoteContainer")
         
         if disconnectDesktop && (desktopClient.isConnected || desktopClient.isPairing || desktopClient.currentHost != nil) {
             desktopClient.disconnect(userInitiated: true)
@@ -467,10 +477,14 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
             disconnectDesktop: true,
             disconnectAppleNative: !scannedHost.isEmpty && nativeClient.currentHost != scannedHost,
             disconnectAndroidNative: !scannedHost.isEmpty && androidClient.currentHost != scannedHost,
-            disconnectScreen: true
+            disconnectScreen: true,
+            nextTargetName: scannedName,
+            nextTargetHost: scannedHost
         )
         self.isCurrentTargetDesktopHost = false
         self.isCurrentTargetMac = false
+        self.isCurrentTargetAndroidTV = false
+        self.isCurrentTargetNativeAndroidTV = false
         if !scannedHost.isEmpty {
             self.currentTargetHost = scannedHost
         }
@@ -487,6 +501,10 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
             return
         }
         guard !isAnyNativeConnected, !isAnyNativePairing, !isAnyNativeConnecting else {
+            return
+        }
+        guard !isScreenPairingOrConnected else {
+            NSLog("[DualMode] Active screen channel locked on %@ (%@); skipping unrelated LAN TV auto-connect.", currentTargetDeviceName, currentTargetHost)
             return
         }
         
@@ -518,6 +536,7 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
             guard let self = self else { return }
             guard !self.isCurrentTargetMac, !self.isCurrentTargetDesktopHost else { return }
             guard !self.isAnyNativeConnected, !self.isAnyNativePairing, !self.isAnyNativeConnecting else { return }
+            guard !self.isScreenPairingOrConnected else { return }
             
             let tvCandidates = devices.filter { !$0.isMacDevice && !$0.isDesktopHost }
             // 仅对已配对过的设备自动恢复连接
@@ -615,6 +634,14 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     
     public func sendLongPressSelect(duration: TimeInterval = 0.8) {
         router.sendLongPressSelect(duration: duration)
+    }
+
+    public func sendBrowserMenu() {
+        router.sendBrowserMenu()
+    }
+
+    public func sendCursorModePicker() {
+        router.sendCursorModePicker()
     }
     
     public var isSleeping: Bool {

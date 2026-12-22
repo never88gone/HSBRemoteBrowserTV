@@ -1250,7 +1250,7 @@ final class HSBWatchCompanionUITests: XCTestCase {
         touchTab.tap()
         Thread.sleep(forTimeInterval: 1.0)
 
-        let touchHint = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '单指滑动光标' OR label CONTAINS '触控'")).firstMatch
+        let touchHint = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '单指光标' OR label CONTAINS '单指滑焦点' OR label CONTAINS '双指'")).firstMatch
         XCTAssertTrue(touchHint.waitForExistence(timeout: 5.0), "触控板提示未显示")
         captureStepScreenshot("interactive_03_web_touchpad")
 
@@ -1279,45 +1279,23 @@ final class HSBWatchCompanionUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.3)
         }
 
-        // 6. 核心验证：底部 5 个大屏网页导航控制按键 (后退、前进、刷新、主页、放大)
-        let navButtons: [(id: String, name: String)] = [
+        // 6. 验证底部极简 5 键网页工具条（后退 / 前进 / 刷新 / 主页 / 菜单），无冗余系统键或更多弹窗
+        let webDockButtons: [(id: String, name: String)] = [
             ("web_back_button", "后退"),
             ("web_forward_button", "前进"),
             ("web_reload_button", "刷新"),
             ("web_home_button", "主页"),
-            ("web_zoom_button", "放大")
+            ("web_menu_button", "菜单")
         ]
-
-        for (id, name) in navButtons {
+        for (id, name) in webDockButtons {
             let btn = app.buttons[id]
-            XCTAssertTrue(btn.waitForExistence(timeout: 4.0), "网页导航控制按键 [\(name)] (\(id)) 未找到")
-            XCTAssertTrue(btn.isHittable, "网页导航控制按键 [\(name)] (\(id)) 不可点击")
-            NSLog("[XCUITest] 正在点击网页导航按钮: [%@] (%@)...", name, id)
+            XCTAssertTrue(btn.waitForExistence(timeout: 3.0), "底部网页直达按键 [\(name)] (\(id)) 未显示")
+            XCTAssertTrue(btn.isHittable, "底部网页直达按键 [\(name)] (\(id)) 不可点击")
             btn.tap()
-            Thread.sleep(forTimeInterval: 0.4)
-        }
-
-        // 验证点击 5 个按钮后依然留在遥控控制台，绝未退回到桌面或退出应用
-        XCTAssertTrue(app.buttons["web_back_button"].exists, "点击网页按键后遥控台被异常关闭")
-        XCTAssertTrue(app.buttons["web_home_button"].exists, "点击网页主页键被错误当成tvOS桌面退出")
-
-        // 6.1 验证触控板中已集成的系统遥控按键（返回、桌面、确定、播放、输入、静音）均可见且可交互
-        let integratedSystemButtons: [(id: String, name: String)] = [
-            ("touchpad_sys_menu_button", "返回"),
-            ("touchpad_sys_ok_button", "确定"),
-            ("touchpad_sys_play_button", "播放"),
-            ("touchpad_sys_mute_button", "静音"),
-            ("touchpad_sys_volup_button", "音量加"),
-            ("touchpad_sys_voldown_button", "音量减"),
-            ("touchpad_sys_home_button", "桌面")
-        ]
-        for (id, name) in integratedSystemButtons {
-            let sysBtn = app.buttons[id]
-            XCTAssertTrue(sysBtn.waitForExistence(timeout: 3.0), "触控集成的系统按键 [\(name)] (\(id)) 未显示")
-            XCTAssertTrue(sysBtn.isHittable, "触控集成的系统按键 [\(name)] (\(id)) 不可点击")
-            sysBtn.tap()
             Thread.sleep(forTimeInterval: 0.25)
         }
+        XCTAssertFalse(app.buttons["touchpad_more_button"].exists, "触控板页面不应存在多余的「更多」按钮")
+        XCTAssertTrue(app.buttons["web_back_button"].exists && app.buttons["web_home_button"].exists, "点击网页按键后遥控台被异常关闭")
         captureStepScreenshot("interactive_04_web_nav_buttons_verified")
 
         // 7. 安全返回主页并断言平稳
@@ -1694,5 +1672,225 @@ final class HSBWatchCompanionUITests: XCTestCase {
         watchEntry.tap()
         XCTAssertTrue(app.navigationBars["穿戴联动与硬件中枢"].waitForExistence(timeout: 4.0), "❌ 未进入 穿戴联动与硬件中枢 子页面")
         captureStepScreenshot("desktop_e2e_07_watch_subpage")
+    }
+
+    private func requestHostTestEndpoint(_ pathAndQuery: String) -> [String: Any]? {
+        guard let hostBase = ProcessInfo.processInfo.environment["HSB_TEST_HOST_URL"], !hostBase.isEmpty,
+              let url = URL(string: "\(hostBase)\(pathAndQuery)") else {
+            return nil
+        }
+        let sem = DispatchSemaphore(value: 0)
+        var parsed: [String: Any]? = nil
+        let task = URLSession.shared.dataTask(with: url) { data, _, _ in
+            if let data = data,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                parsed = obj
+            }
+            sem.signal()
+        }
+        task.resume()
+        _ = sem.wait(timeout: .now() + 12.0)
+        return parsed
+    }
+
+    /// 模拟器 / 真机端到端全场景验收：一体化触控板操控 HSBTV7（浏览器网页 + 弹窗焦点 + 全屏触控 + 退回桌面系统焦点）
+    func testHSBTV7TouchpadUnifiedExperienceEndToEnd() throws {
+        let app = launchToCleanHome()
+        dismissSpringBoardAlertsIfAny()
+
+        // 1. 局域网扫描并连接物理设备 HSBTV7
+        let tvPredicate = NSPredicate(format: "label CONTAINS[c] 'HSBTV7'")
+        var targetElement: XCUIElement?
+        let scanStart = Date()
+        while Date().timeIntervalSince(scanStart) < 35.0 {
+            dismissSpringBoardAlertsIfAny()
+            let btn = app.buttons.matching(tvPredicate).firstMatch
+            if btn.exists { targetElement = btn; break }
+            let cell = app.cells.matching(tvPredicate).firstMatch
+            if cell.exists { targetElement = cell; break }
+            let txt = app.staticTexts.matching(tvPredicate).firstMatch
+            if txt.exists { targetElement = txt; break }
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        guard let tvCard = targetElement, tvCard.exists else {
+            captureStepScreenshot("touchpad_e2e_fail_no_hsbtv7")
+            XCTFail("❌ 未在局域网发现 HSBTV7")
+            return
+        }
+        tvCard.tap()
+
+        // 等待进入遥控控制台（并处置可能的 PIN 配对或重试弹窗）
+        let touchTab = app.buttons["触控"].firstMatch
+        let enterDeadline = Date().addingTimeInterval(55.0)
+        var capturedPinPrompt = false
+        var submittedPin = false
+        while Date() < enterDeadline && !touchTab.exists {
+            let pinAlert = app.alerts.matching(NSPredicate(format: "label CONTAINS 'PIN 码'")).firstMatch
+            if pinAlert.exists {
+                if !capturedPinPrompt {
+                    capturedPinPrompt = true
+                    captureStepScreenshot("touchpad_e2e_pin_prompt")
+                    NSLog("[XCUITest HSBTV7-Touchpad] ⚠️ 发现电视安全配对 PIN 码弹窗")
+                }
+                if !submittedPin {
+                    var pinCode = ProcessInfo.processInfo.environment["HSB_TV_PIN"] ?? ""
+                    if pinCode.isEmpty, let resp = requestHostTestEndpoint("/get_pin"), let fetched = resp["pin"] as? String {
+                        pinCode = fetched
+                    }
+                    let tf = pinAlert.textFields.firstMatch
+                    if pinCode.count == 4 && tf.exists {
+                        tf.tap()
+                        tf.typeText(pinCode)
+                        Thread.sleep(forTimeInterval: 0.3)
+                        let pairBtn = pinAlert.buttons["配对连接"]
+                        if pairBtn.exists && pairBtn.isHittable {
+                            pairBtn.tap()
+                            submittedPin = true
+                            Thread.sleep(forTimeInterval: 1.5)
+                        }
+                    }
+                }
+            }
+            let retryBtn = app.alerts.buttons["🔄 重试连接"]
+            if retryBtn.exists && retryBtn.isHittable { retryBtn.tap() }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(touchTab.waitForExistence(timeout: 5.0), "❌ 未能进入 HSBTV7 遥控界面")
+        touchTab.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        _ = requestHostTestEndpoint("/stage?name=01_panel_ready&launch_tv=1")
+        Thread.sleep(forTimeInterval: 2.0)
+        captureStepScreenshot("touchpad_e2e_01_panel_ready")
+
+        let touchpad = app.otherElements["web_touchpad_surface"].firstMatch
+        XCTAssertTrue(touchpad.waitForExistence(timeout: 5.0), "❌ 未找到触控板表面 web_touchpad_surface")
+        let backBtn = app.buttons["web_back_button"]
+        let forwardBtn = app.buttons["web_forward_button"]
+        let reloadBtn = app.buttons["web_reload_button"]
+        let webHomeBtn = app.buttons["web_home_button"]
+        let webMenuBtn = app.buttons["web_menu_button"]
+        XCTAssertTrue(backBtn.waitForExistence(timeout: 3.0) && forwardBtn.exists && reloadBtn.exists && webHomeBtn.exists && webMenuBtn.exists, "❌ 触控页底部 5 个网页直达键缺失")
+
+        // 2. 在电视启动弹窗/首页非网页态：用触控板滑动与轻点关闭欢迎弹窗
+        NSLog("[XCUITest HSBTV7-Touchpad] [阶段1] 电视首页/弹窗触控测试 + 大屏通道配对...")
+        touchpad.swipeRight()
+        Thread.sleep(forTimeInterval: 0.4)
+        touchpad.swipeLeft()
+        Thread.sleep(forTimeInterval: 0.4)
+        _ = requestHostTestEndpoint("/stage?name=01_home_dialog")
+        // 点击触控板确认关闭欢迎弹窗
+        touchpad.tap()
+        Thread.sleep(forTimeInterval: 1.2)
+
+        // 若大屏尚未配对，通过「菜单」呼出电视首页侧边栏第 3 项二维码，并自动扫码连接大屏 56789 通道
+        if app.buttons.matching(NSPredicate(format: "label CONTAINS '智能'")).firstMatch.exists == false {
+            if webMenuBtn.exists && webMenuBtn.isHittable {
+                webMenuBtn.tap() // 展开侧边栏（默认聚焦第 1 项 输入URL）
+                Thread.sleep(forTimeInterval: 0.7)
+                // 切到系统 D-Pad 按两次下选第 3 项（扫码）
+                let sysTab = app.buttons["系统"].firstMatch
+                if sysTab.exists { sysTab.tap(); Thread.sleep(forTimeInterval: 0.4) }
+                let dpadDown = app.buttons["dpad_down"]
+                if dpadDown.exists && dpadDown.isHittable {
+                    dpadDown.tap(); Thread.sleep(forTimeInterval: 0.35)
+                    dpadDown.tap(); Thread.sleep(forTimeInterval: 0.35)
+                }
+                let dpadOk = app.buttons["dpad_ok_button"]
+                if dpadOk.exists && dpadOk.isHittable { dpadOk.tap() }
+                Thread.sleep(forTimeInterval: 1.2)
+                touchTab.tap()
+                Thread.sleep(forTimeInterval: 0.6)
+                let pairResp = requestHostTestEndpoint("/pair_qr")
+                NSLog("[XCUITest HSBTV7-Touchpad] 大屏扫码配对结果: %@", pairResp ?? [:])
+                Thread.sleep(forTimeInterval: 2.0)
+                // 切回系统页返回关闭二维码弹窗
+                if sysTab.exists { sysTab.tap(); Thread.sleep(forTimeInterval: 0.4) }
+                let sysMenu = app.buttons["menu_button"]
+                if sysMenu.exists && sysMenu.isHittable { sysMenu.tap() }
+                Thread.sleep(forTimeInterval: 0.8)
+                touchTab.tap()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+
+        // 点击「确定」进入首页网页（打开 WebViewController）
+        touchpad.tap()
+        Thread.sleep(forTimeInterval: 2.5)
+        _ = requestHostTestEndpoint("/stage?name=01b_entered_web")
+        captureStepScreenshot("touchpad_e2e_02_after_home_enter_web")
+
+        // 3. 在浏览器网页态：通过大屏协议打开宿主机交互测试页（可测鼠标坐标、滚屏刻度与双按钮原生对话框）
+        if let testURL = ProcessInfo.processInfo.environment["HSB_TEST_PAGE_URL"], !testURL.isEmpty {
+            let encodedURL = testURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? testURL
+            let screenOpenURL = "hsbremote://screen?action=open_url&url=\(encodedURL)"
+            let qEncoded = screenOpenURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? screenOpenURL
+            _ = requestHostTestEndpoint("/open_sim_url?url=\(qEncoded)")
+            Thread.sleep(forTimeInterval: 2.8)
+        }
+
+        // 单指滑动光标 + 滚屏 + 点击网页触发原生 confirm() 对话框
+        NSLog("[XCUITest HSBTV7-Touchpad] [阶段2] 浏览器网页精细滑动与滚屏...")
+        let centerCoord = touchpad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centerCoord.press(forDuration: 0.05, thenDragTo: touchpad.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.45)))
+        Thread.sleep(forTimeInterval: 0.6)
+        touchpad.swipeUp()
+        Thread.sleep(forTimeInterval: 0.7)
+        _ = requestHostTestEndpoint("/stage?name=02_web_scroll")
+        // 点击按钮区域弹出双按钮确认对话框
+        touchpad.tap()
+        Thread.sleep(forTimeInterval: 1.4)
+        _ = requestHostTestEndpoint("/stage?name=03_dialog_active")
+        captureStepScreenshot("touchpad_e2e_03_web_dialog_or_interaction")
+
+        // 4. 对话框场景验证：左右滑动切换对话框按钮焦点并用轻点触控板确认
+        NSLog("[XCUITest HSBTV7-Touchpad] [阶段3] 对话框左右滑动切焦点与点击确认/返回...")
+        touchpad.swipeLeft()
+        Thread.sleep(forTimeInterval: 0.5)
+        touchpad.swipeRight()
+        Thread.sleep(forTimeInterval: 0.5)
+        touchpad.tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        _ = requestHostTestEndpoint("/stage?name=03b_dialog_resolved")
+        captureStepScreenshot("touchpad_e2e_04_dialog_resolved")
+
+        // 5. 全屏触控体验：点击「全屏」、使用浮动系统控制栏并滑动、再「退出全屏」
+        NSLog("[XCUITest HSBTV7-Touchpad] [阶段4] 全屏触控体验与浮动系统控制栏验证...")
+        let fullBtn = app.buttons["mac_fullscreen_trackpad_button"]
+        XCTAssertTrue(fullBtn.waitForExistence(timeout: 4.0) && fullBtn.isHittable, "❌ 未找到全屏触控按钮 mac_fullscreen_trackpad_button")
+        fullBtn.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        _ = requestHostTestEndpoint("/stage?name=04_fullscreen")
+        captureStepScreenshot("touchpad_e2e_05_fullscreen_trackpad")
+        touchpad.swipeDown()
+        Thread.sleep(forTimeInterval: 0.4)
+        let exitFullBtn = app.buttons["mac_exit_fullscreen_trackpad_button"]
+        XCTAssertTrue(exitFullBtn.waitForExistence(timeout: 4.0) && exitFullBtn.isHittable, "❌ 全屏模式下缺少退出全屏按钮")
+        exitFullBtn.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+
+        // 6. 通过系统 Tab 点击「桌面」退出到 tvOS 主屏，再切回触控板移动系统焦点
+        NSLog("[XCUITest HSBTV7-Touchpad] [阶段5] 退出到 tvOS 主屏并实测系统焦点操纵...")
+        let sysTab = app.buttons["系统"].firstMatch
+        if sysTab.exists {
+            sysTab.tap()
+            Thread.sleep(forTimeInterval: 0.5)
+            let sysHomeBtn = app.buttons["home_button"]
+            if sysHomeBtn.exists && sysHomeBtn.isHittable {
+                sysHomeBtn.tap()
+            }
+            Thread.sleep(forTimeInterval: 2.0)
+            touchTab.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        _ = requestHostTestEndpoint("/stage?name=05_exited_tvos_home")
+        captureStepScreenshot("touchpad_e2e_06_exited_to_tvos_home")
+
+        touchpad.swipeRight()
+        Thread.sleep(forTimeInterval: 0.7)
+        touchpad.swipeDown()
+        Thread.sleep(forTimeInterval: 0.7)
+        _ = requestHostTestEndpoint("/stage?name=05b_tvos_home_navigated")
+        captureStepScreenshot("touchpad_e2e_07_tvos_home_navigated")
+        NSLog("[XCUITest HSBTV7-Touchpad] 🎉 HSBTV7 网页、弹窗、全屏与桌面全场景触控实机验收完成！")
     }
 }

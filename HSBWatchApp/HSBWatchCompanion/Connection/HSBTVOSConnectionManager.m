@@ -47,6 +47,10 @@
     return self.heartbeatCoordinator.isReconnecting;
 }
 
+- (BOOL)isPairingInProgress {
+    return self.pairingCoordinator.isAuthenticating || [self.pairingCoordinator isPairingTokenActive];
+}
+
 - (instancetype)init {
     self = [super init];
     if (self) {
@@ -188,19 +192,24 @@
     if (self.isConnected && self.connection) {
         return YES;
     }
-    if ([self.pairingCoordinator isPairingTokenActive] && !self.pairingCoordinator.pairedTVRecord) {
+    if (([self.pairingCoordinator isPairingTokenActive] && !self.pairingCoordinator.pairedTVRecord) || self.pairingCoordinator.isAuthenticating) {
         NSLog(@"[BonjourBridge] Pairing session in progress; skipping connectToLastPairedTV.");
         if (!self.connection && self.currentEndpoint) {
             [self connectToEndpoint:self.currentEndpoint deviceName:self.deviceName ?: @"糖葫芦TV"];
         }
         return self.currentEndpoint != nil;
     }
+    if (self.connection && self.currentEndpoint && self.pairingCoordinator.pairedTVRecord) {
+        NSLog(@"[BonjourBridge] Active reconnect already in progress for %@; skipping connectToLastPairedTV.", self.deviceName ?: @"TV");
+        return YES;
+    }
     NSArray *records = [HSBTVOSKeychainStore pairedTVRecords];
     if (records.count == 0) {
         NSLog(@"[BonjourBridge] No paired TV records in Keychain to reconnect.");
         return NO;
     }
-    NSDictionary *record = records.firstObject;
+    // pairedTVRecords 按时间顺序追加，lastObject 为最近一次成功配对的大屏记录
+    NSDictionary *record = records.lastObject;
     [self.pairingCoordinator clearPairingSession];
     self.pairingCoordinator.pairedTVRecord = record;
     NSString *host = record[@"host"];
@@ -338,7 +347,7 @@
     NSString *name = self.deviceName ?: record[@"name"] ?: @"Apple TV";
     NSUInteger generation = self.connectionGeneration;
     __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), self.queue, ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.15 * NSEC_PER_SEC)), self.queue, ^{
         if (generation != weakSelf.connectionGeneration || !endpoint) return;
         [weakSelf connectToEndpoint:endpoint deviceName:name];
     });
