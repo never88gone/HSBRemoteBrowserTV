@@ -234,7 +234,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.never88gone.thlbrowserios
           releaseFiles: HSBRemoteFlutter/build/app/outputs/bundle/release/app-release.aab
-          track: ${{ needs.prepare.outputs.play_track }}
+          tracks: ${{ needs.prepare.outputs.play_track }}
           status: completed
           inAppUpdatePriority: 0
 
@@ -343,11 +343,13 @@ jobs:
           PP_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/flutter_pp.plist")
           PP_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/flutter_pp.plist")
           PP_TEAM=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$RUNNER_TEMP/flutter_pp.plist")
+          PP_EXP=$(/usr/libexec/PlistBuddy -c "Print :ExpirationDate" "$RUNNER_TEMP/flutter_pp.plist" || true)
           PP_APP_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$RUNNER_TEMP/flutter_pp.plist")
           BUNDLE_ID="${PP_APP_ID#${PP_TEAM}.}"
 
           cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$PP_UUID.mobileprovision"
-          echo "Profile UUID: $PP_UUID | Name: $PP_NAME | Team: $PP_TEAM | BundleID: $BUNDLE_ID"
+          echo "Profile UUID: $PP_UUID | Name: $PP_NAME | Team: $PP_TEAM | BundleID: $BUNDLE_ID | Expires: $PP_EXP"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH" || true
 
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -381,14 +383,44 @@ jobs:
             echo "bundle_id=$BUNDLE_ID"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Build iOS IPA
+      - name: Build iOS IPA (Manual Signing)
+        env:
+          PP_NAME: ${{ steps.signing.outputs.pp_name }}
+          PP_TEAM: ${{ steps.signing.outputs.pp_team }}
+          BUNDLE_ID: ${{ steps.signing.outputs.bundle_id }}
         run: |
           flutter pub get
           flutter gen-l10n
-          flutter build ipa --release \
+          flutter build ios --release --no-codesign --config-only \
             --build-name="${{ needs.prepare.outputs.build_name }}" \
-            --build-number="${{ needs.prepare.outputs.ios_build_number }}" \
-            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+            --build-number="${{ needs.prepare.outputs.ios_build_number }}"
+
+          cat >> ios/Flutter/Release.xcconfig <<EOF
+
+          // CI manual signing overrides (scoped to Runner Release target only)
+          CODE_SIGN_STYLE = Manual
+          CODE_SIGN_IDENTITY = Apple Distribution
+          CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER = $PP_NAME
+          EOF
+
+          ARCHIVE_PATH="$RUNNER_TEMP/Runner.xcarchive"
+          rm -rf "$ARCHIVE_PATH" build/ios/ipa
+          mkdir -p build/ios/ipa
+
+          xcodebuild -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            archive
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath build/ios/ipa \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+          ls -lh build/ios/ipa/*.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
