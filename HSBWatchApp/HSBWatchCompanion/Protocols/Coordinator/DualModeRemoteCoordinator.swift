@@ -76,11 +76,11 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         return isMatchingLegacyScreenTarget(name: currentTargetDeviceName, host: currentTargetHost)
     }
     
-    /// 当前是否正在进行或已建立大屏 56789 通道（扫码配对握手期间禁止被后台缓存电视抢占）
+    /// 当前是否正在进行或已建立大屏 56789 通道（扫码配对握手/重连期间禁止被后台缓存电视抢占）
     public var isScreenPairingOrConnected: Bool {
         guard !isCurrentTargetMac, !isCurrentTargetDesktopHost else { return false }
         let legacyMgr = HSBTVOSConnectionManager.shared()
-        return isActiveTargetScreenConnected || legacyMgr.isConnected || legacyMgr.isPairingInProgress
+        return isActiveTargetScreenConnected || legacyMgr.isConnected || legacyMgr.isPairingInProgress || legacyMgr.isReconnecting
     }
     
     /// 统一精准判断当前是否已经连上指定设备

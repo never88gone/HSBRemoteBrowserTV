@@ -27,6 +27,7 @@
 @property (nonatomic, assign) NSUInteger connectionGeneration;
 @property (nonatomic, assign) BOOL isAppInBackground;
 @property (nonatomic, strong, nullable) NSDate *lastReceivedMessageDate;
+@property (nonatomic, strong, nullable) NSDate *lastConnectStartedDate;
 
 @end
 
@@ -91,20 +92,31 @@
     self.isAppInBackground = NO;
     NSLog(@"[BonjourBridge] iPhone app will enter foreground. Checking TV connection state...");
     
-    if (self.isConnected && self.connection) {
-        NSLog(@"[BonjourBridge] Probing active connection health with ping...");
-        [self sendPingProbe];
-        [self.heartbeatCoordinator startHeartbeat];
-        return;
-    }
-    
-    if (self.connection) {
-        NSLog(@"[BonjourBridge] Handshake/pairing already in progress; keeping existing connection.");
-        return;
-    }
-    
-    NSLog(@"[BonjourBridge] Offline on foreground wake. Triggering immediate reconnect...");
-    [self triggerImmediateReconnect];
+    dispatch_async(self.queue, ^{
+        if (self.isAppInBackground) {
+            return;
+        }
+        if (self.isConnected && self.connection) {
+            NSLog(@"[BonjourBridge] Probing active connection health with ping...");
+            [self sendPingProbe];
+            [self.heartbeatCoordinator startHeartbeat];
+            return;
+        }
+        
+        if (self.connection) {
+            NSTimeInterval elapsed = self.lastConnectStartedDate ? [[NSDate date] timeIntervalSinceDate:self.lastConnectStartedDate] : 0;
+            if (elapsed > 10.0) {
+                NSLog(@"[BonjourBridge] Pending handshake stale (%.1fs); recreating connection.", elapsed);
+                [self handleConnectionInterrupted];
+                return;
+            }
+            NSLog(@"[BonjourBridge] Handshake/pairing already in progress; keeping existing connection.");
+            return;
+        }
+        
+        NSLog(@"[BonjourBridge] Offline on foreground wake. Triggering immediate reconnect...");
+        [self triggerImmediateReconnect];
+    });
 }
 
 - (void)triggerImmediateReconnect {
@@ -121,7 +133,8 @@
     NSLog(@"[BonjourBridge] Executing reconnect attempt #%lu...", (unsigned long)self.heartbeatCoordinator.reconnectAttemptCount);
     
     if (self.currentEndpoint && ([self.pairingCoordinator isPairingTokenActive] || self.pairingCoordinator.pairedTVRecord)) {
-        [self connectToEndpoint:self.currentEndpoint deviceName:self.deviceName ?: @"Apple TV"];
+        NSString *reconnectTVID = self.connectedTVID ?: self.pairingCoordinator.pairedTVRecord[@"tvID"];
+        [self connectToEndpoint:self.currentEndpoint deviceName:self.deviceName ?: @"TV" tvID:reconnectTVID];
         return;
     }
     
@@ -136,6 +149,13 @@
         return;
     }
     
+    // 心跳静默超时检查：若已超过 25s 未收到任何下行包，立即认定为僵尸连接并重连
+    if (self.lastReceivedMessageDate && [[NSDate date] timeIntervalSinceDate:self.lastReceivedMessageDate] > 25.0) {
+        NSLog(@"[BonjourBridge] Connection idle >25s without server response. Treating as zombie and reconnecting...");
+        [self handleConnectionInterrupted];
+        return;
+    }
+    
     NSDictionary *pingPayload = @{
         HSBRemotePayloadKeyAction: @"ping",
         @"timestamp": @((long long)([[NSDate date] timeIntervalSince1970] * 1000))
@@ -146,6 +166,7 @@
     __weak typeof(self) weakSelf = self;
     nw_connection_t curConnection = self.connection;
     NSUInteger curGen = self.connectionGeneration;
+    NSDate *probeSentAt = [NSDate date];
     
     nw_connection_send(curConnection, [HSBTVOSKeychainStore createDispatchData:data], NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT, true, ^(nw_error_t sendError) {
         if (sendError) {
@@ -157,14 +178,29 @@
             }
         }
     });
+    
+    // Pong 超时 Watchdog：解决路由器/后台挂起造成的 TCP 半开僵尸连接（send 返回 nil 但收不到 pong）
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), self.queue, ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.isAppInBackground) return;
+        if (strongSelf.connection != curConnection || strongSelf.connectionGeneration != curGen || !strongSelf.isConnected) return;
+        NSDate *lastRx = strongSelf.lastReceivedMessageDate;
+        if (!lastRx || [lastRx compare:probeSentAt] == NSOrderedAscending) {
+            NSLog(@"[BonjourBridge] Ping probe timed out (no pong within 3.0s). Reconnecting...");
+            [strongSelf handleConnectionInterrupted];
+        }
+    });
 }
 
 - (void)handleConnectionInterrupted {
+    self.connectionGeneration++;
     if (self.connection) {
         nw_connection_cancel(self.connection);
         self.connection = nil;
     }
     self.isConnected = NO;
+    self.lastReceivedMessageDate = nil;
+    self.lastConnectStartedDate = nil;
     self.pairingCoordinator.isAuthenticating = NO;
     [self.heartbeatCoordinator stopHeartbeat];
     
@@ -202,8 +238,16 @@
         return self.currentEndpoint != nil;
     }
     if (self.connection && self.currentEndpoint && self.pairingCoordinator.pairedTVRecord) {
-        NSLog(@"[BonjourBridge] Active reconnect already in progress for %@; skipping connectToLastPairedTV.", self.deviceName ?: @"TV");
-        return YES;
+        NSTimeInterval elapsed = self.lastConnectStartedDate ? [[NSDate date] timeIntervalSinceDate:self.lastConnectStartedDate] : 0;
+        if (elapsed <= 10.0) {
+            NSLog(@"[BonjourBridge] Active reconnect already in progress for %@; skipping connectToLastPairedTV.", self.deviceName ?: @"TV");
+            return YES;
+        }
+        NSLog(@"[BonjourBridge] Active reconnect appears stale (%.1fs); cancelling and retrying for %@.", elapsed, self.deviceName ?: @"TV");
+        nw_connection_cancel(self.connection);
+        self.connection = nil;
+        self.lastConnectStartedDate = nil;
+        self.pairingCoordinator.isAuthenticating = NO;
     }
     NSArray *records = [HSBTVOSKeychainStore pairedTVRecords];
     if (records.count == 0) {
@@ -293,7 +337,19 @@
     nw_parameters_t parameters = [HSBTVOSTCPConnector createParametersWithKey:key identity:identity];
     
     self.connectionGeneration++;
+    NSUInteger connectGen = self.connectionGeneration;
+    self.lastConnectStartedDate = [NSDate date];
     self.connection = [self.tcpConnector createAndStartConnectionToEndpoint:endpoint parameters:parameters queue:self.queue];
+    
+    // 建连超时 Watchdog：对端重启或端口暂不可达时 nw_connection 可能滞留在 waiting 状态而不回调 failed
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), self.queue, ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.isAppInBackground) return;
+        if (strongSelf.connectionGeneration != connectGen || strongSelf.isConnected || !strongSelf.connection) return;
+        NSLog(@"[BonjourBridge] Connection attempt timed out (8.0s, waiting/stalled). Retrying...");
+        [strongSelf handleConnectionInterrupted];
+    });
 }
 
 #pragma mark - HSBTVOSTCPConnectorDelegate
@@ -331,7 +387,10 @@
 - (void)tcpConnector:(HSBTVOSTCPConnector *)connector didCancelWithConnection:(nw_connection_t)connection {
     if (self.connection != connection) return;
     NSLog(@"[BonjourBridge] TVOS Connection cancelled.");
+    self.connection = nil;
     self.isConnected = NO;
+    self.lastReceivedMessageDate = nil;
+    self.lastConnectStartedDate = nil;
     self.pairingCoordinator.isAuthenticating = NO;
     [self.heartbeatCoordinator stopHeartbeat];
     [[NSNotificationCenter defaultCenter] postNotificationName:HSBTVOSConnectionStateNotification 
@@ -379,6 +438,8 @@
 - (void)pairingCoordinator:(HSBTVOSPairingCoordinator *)coordinator didAuthenticateConnection:(nw_connection_t)connection message:(NSString *)message {
     if (self.connection != connection || self.isConnected) return;
     self.isConnected = YES;
+    self.lastReceivedMessageDate = [NSDate date];
+    self.lastConnectStartedDate = nil;
     self.connectedTVID = coordinator.pairedTVRecord[@"tvID"] ?: coordinator.pairingTVID;
     self.connectedPlatform = coordinator.pairedTVRecord[@"platform"] ?: coordinator.pairingPlatform;
     [self.heartbeatCoordinator resetReconnectAttempts];
@@ -401,14 +462,18 @@
 
 - (void)disconnect {
     [self.heartbeatCoordinator suspendAll];
+    self.connectionGeneration++;
     self.currentEndpoint = nil;
     self.deviceName = nil;
     self.connectedTVID = nil;
     self.connectedPlatform = nil;
+    self.lastReceivedMessageDate = nil;
+    self.lastConnectStartedDate = nil;
     [self.pairingCoordinator clearPairingSession];
     if (self.connection) {
-        nw_connection_cancel(self.connection);
+        nw_connection_t oldConn = self.connection;
         self.connection = nil;
+        nw_connection_cancel(oldConn);
     }
     self.isConnected = NO;
     [[NSNotificationCenter defaultCenter] postNotificationName:HSBTVOSConnectionStateNotification
@@ -492,6 +557,7 @@
 - (void)startReceivingFromConnection:(nw_connection_t)connection buffer:(NSMutableData *)receiveBuffer {
     if (!connection || self.connection != connection) return;
     
+    NSUInteger curGen = self.connectionGeneration;
     __weak typeof(self) weakSelf = self;
     nw_connection_receive(connection, 1, 65536, ^(dispatch_data_t content, nw_content_context_t context, bool is_complete, nw_error_t error) {
         if (content) {
@@ -533,7 +599,19 @@
             }
         }
         
-        if (!is_complete && !error && weakSelf.connection == connection) {
+        if (is_complete || error) {
+            if (weakSelf.connection == connection && weakSelf.connectionGeneration == curGen) {
+                NSLog(@"[BonjourBridge] Receive stream ended (isComplete=%d, error=%@). Scheduling reconnect...", is_complete, error);
+                dispatch_async(weakSelf.queue, ^{
+                    if (weakSelf.connection == connection && weakSelf.connectionGeneration == curGen) {
+                        [weakSelf handleConnectionInterrupted];
+                    }
+                });
+            }
+            return;
+        }
+        
+        if (weakSelf.connection == connection && weakSelf.connectionGeneration == curGen) {
             [weakSelf startReceivingFromConnection:connection buffer:receiveBuffer];
         }
     });
