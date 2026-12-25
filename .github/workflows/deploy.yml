@@ -66,8 +66,8 @@ jobs:
             AUTO_BUILD="$INPUT_BUILD"
             echo "🔧 使用手动指定的 Build Number: $AUTO_BUILD"
           else
-            # 自动生成精确单调递增时间戳作为构建号 (格式: YYYYMMDDHHMMSS)
-            AUTO_BUILD=$(date +"%Y%m%d%H%M%S")
+            # 自动生成统一编译号 (格式: YYDDDHHMM，2位年 + 当年第几天001-366 + 时分，Asia/Shanghai)
+            AUTO_BUILD=$(TZ=Asia/Shanghai date +"%y%j%H%M")
             echo "🚀 自动动态生成单调递增 Build Number: $AUTO_BUILD"
           fi
           
