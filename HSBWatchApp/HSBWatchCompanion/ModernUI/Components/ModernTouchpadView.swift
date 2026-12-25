@@ -536,9 +536,10 @@ private struct NativeTouchpadGestureOverlay: UIViewRepresentable {
         pinch.delegate = context.coordinator
         view.addGestureRecognizer(pinch)
         
-        // 6. 单指长按与拖拽 (0.35s 快速触觉响应，锁定拖动目标)
+        // 6. 单指长按与拖拽 (0.35s 快速触觉响应，放宽 allowableMovement 避免长按抖动导致进入拖拽失败)
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         longPress.minimumPressDuration = 0.35
+        longPress.allowableMovement = 16.0
         longPress.numberOfTouchesRequired = 1
         longPress.delegate = context.coordinator
         view.addGestureRecognizer(longPress)
@@ -714,6 +715,12 @@ private struct NativeTouchpadGestureOverlay: UIViewRepresentable {
         
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer is UIPinchGestureRecognizer || otherGestureRecognizer is UIPinchGestureRecognizer {
+                return true
+            }
+            // 允许单指长按拖拽与单指平移共存（handleOneFingerPan 内已通过 isLongPressDragging 自动让权），
+            // 防止用户长按微颤时被 pan 提前抢断导致无法触发滑块拖拽锁定
+            if (gestureRecognizer is UILongPressGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer) ||
+               (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UILongPressGestureRecognizer) {
                 return true
             }
             return false
