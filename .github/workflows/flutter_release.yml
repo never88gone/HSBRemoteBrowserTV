@@ -1,0 +1,473 @@
+name: Flutter Release (Android & iOS)
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+    paths:
+      - 'HSBRemoteFlutter/**'
+      - '.github/workflows/flutter_release.yml'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: '分发通道 (internal = dev 内部分发, public = main 公开分发)'
+        required: false
+        type: choice
+        options:
+          - auto
+          - internal
+          - public
+        default: auto
+      build_name:
+        description: '可选：覆盖营销版本号（如 1.0.6），留空则读取 pubspec.yaml'
+        required: false
+        type: string
+        default: ''
+      skip_upload:
+        description: '仅构建与验证产物，跳过上传 Google Play / TestFlight'
+        required: false
+        type: boolean
+        default: false
+      ios_external_group:
+        description: '可选：main 分支 TestFlight 外部公开测试组名称（留空则读取 Secret APP_STORE_CONNECT_BETA_GROUP）'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 0. 解析分支、分发轨道与版本号
+  # ---------------------------------------------------------------------------
+  prepare:
+    name: Resolve Release Channel
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.meta.outputs.channel }}
+      play_track: ${{ steps.meta.outputs.play_track }}
+      ios_external: ${{ steps.meta.outputs.ios_external }}
+      build_name: ${{ steps.meta.outputs.build_name }}
+      android_version_code: ${{ steps.meta.outputs.android_version_code }}
+      ios_build_number: ${{ steps.meta.outputs.ios_build_number }}
+      skip_upload: ${{ steps.meta.outputs.skip_upload }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        run: |
+          INPUT_CHANNEL="${{ github.event.inputs.channel || 'auto' }}"
+          if [ "$INPUT_CHANNEL" = "auto" ]; then
+            if [ "${{ github.ref_name }}" = "main" ]; then
+              CHANNEL="public"
+            else
+              CHANNEL="internal"
+            fi
+          else
+            CHANNEL="$INPUT_CHANNEL"
+          fi
+
+          if [ "$CHANNEL" = "public" ]; then
+            PLAY_TRACK="production"
+            IOS_EXTERNAL="true"
+          else
+            PLAY_TRACK="internal"
+            IOS_EXTERNAL="false"
+          fi
+
+          PUBSPEC_VER=$(grep -E '^version:\s*' HSBRemoteFlutter/pubspec.yaml | head -n1 | sed -E 's/^version:\s*([^+ ]+).*/\1/')
+          BUILD_NAME="${{ github.event.inputs.build_name }}"
+          BUILD_NAME="${BUILD_NAME:-$PUBSPEC_VER}"
+
+          # Android Google Play versionCode 必须为 32 位正整数 (<= 2100000000)
+          # 使用 (Unix 时间戳 - 1700000000) 保证单调递增且远低于 int32 上限
+          ANDROID_VERSION_CODE=$(($(date +%s) - 1700000000))
+          # iOS CFBundleVersion 使用 YYYYMMDDHHMMSS（与现有 HSBWatchApp 发布流程一致）
+          IOS_BUILD_NUMBER=$(date -u +"%Y%m%d%H%M%S")
+          SKIP_UPLOAD="${{ github.event.inputs.skip_upload || 'false' }}"
+
+          {
+            echo "channel=$CHANNEL"
+            echo "play_track=$PLAY_TRACK"
+            echo "ios_external=$IOS_EXTERNAL"
+            echo "build_name=$BUILD_NAME"
+            echo "android_version_code=$ANDROID_VERSION_CODE"
+            echo "ios_build_number=$IOS_BUILD_NUMBER"
+            echo "skip_upload=$SKIP_UPLOAD"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Flutter 双端发布参数"
+            echo "- **分支**: \`${{ github.ref_name }}\`"
+            echo "- **分发通道**: \`$CHANNEL\`"
+            echo "- **Android Google Play Track**: \`$PLAY_TRACK\`"
+            echo "- **iOS TestFlight 外部公开分发**: \`$IOS_EXTERNAL\`"
+            echo "- **版本名称**: \`$BUILD_NAME\`"
+            echo "- **Android versionCode**: \`$ANDROID_VERSION_CODE\`"
+            echo "- **iOS buildNumber**: \`$IOS_BUILD_NUMBER\`"
+            echo "- **跳过上传**: \`$SKIP_UPLOAD\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 1. 代码质量校验（ARB 生成 + Analyze + Unit/Widget Test）
+  # ---------------------------------------------------------------------------
+  verify:
+    name: Flutter Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: HSBRemoteFlutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.44.9
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+
+      - name: Install Dependencies & Generate L10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Analyze & Run Tests
+        run: |
+          flutter analyze
+          flutter test
+
+  # ---------------------------------------------------------------------------
+  # 2. Android 构建 (.aab) 与 Google Play 分发
+  #    - dev  分支 -> internal track (内部分发)
+  #    - main 分支 -> production track (公开分发)
+  # ---------------------------------------------------------------------------
+  deploy-android:
+    name: Build & Deploy Android (Google Play)
+    needs: [prepare, verify]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: HSBRemoteFlutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.44.9
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+
+      - name: Restore Android Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            if [ "${{ needs.prepare.outputs.skip_upload }}" = "true" ]; then
+              echo "⚠️ 未配置 Android Release Keystore Secrets，因 skip_upload=true 将回退 debug 签名验证打包。"
+              exit 0
+            fi
+            echo "❌ 缺少 Android Release 签名 Secrets！请在 GitHub Secrets 配置："
+            echo "  - ANDROID_KEYSTORE_BASE64"
+            echo "  - ANDROID_KEYSTORE_PASSWORD"
+            echo "  - ANDROID_KEY_ALIAS"
+            echo "  - ANDROID_KEY_PASSWORD"
+            exit 1
+          fi
+
+          echo -n "$KEYSTORE_B64" | base64 --decode > android/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+          echo "✅ 已还原 Android Release Keystore"
+
+      - name: Build Android App Bundle (.aab)
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build appbundle --release \
+            --build-name="${{ needs.prepare.outputs.build_name }}" \
+            --build-number="${{ needs.prepare.outputs.android_version_code }}"
+
+      - name: Upload AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hsb-remote-android-${{ needs.prepare.outputs.channel }}-${{ needs.prepare.outputs.build_name }}-${{ needs.prepare.outputs.android_version_code }}
+          path: HSBRemoteFlutter/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Verify Google Play Credentials
+        if: needs.prepare.outputs.skip_upload != 'true'
+        env:
+          PLAY_SA_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_SA_JSON" ]; then
+            echo "❌ 缺少 Secret: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"
+            echo "请前往 Google Play Console 创建服务账号 JSON 密钥并配置到 GitHub Secrets。"
+            echo "产物 .aab 已保留在 Actions Artifacts 中。"
+            exit 1
+          fi
+
+      - name: Upload to Google Play (${{ needs.prepare.outputs.play_track }})
+        if: needs.prepare.outputs.skip_upload != 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.never88gone.thlbrowserios
+          releaseFiles: HSBRemoteFlutter/build/app/outputs/bundle/release/app-release.aab
+          track: ${{ needs.prepare.outputs.play_track }}
+          status: completed
+          inAppUpdatePriority: 0
+
+      - name: Cleanup Keystore Files
+        if: always()
+        run: |
+          rm -f android/upload-keystore.jks android/key.properties
+
+  # ---------------------------------------------------------------------------
+  # 3. iOS 构建 (.ipa) 与 TestFlight 分发
+  #    - dev  分支 -> TestFlight 内部测试（仅内部成员）
+  #    - main 分支 -> TestFlight 外部公开测试（自动提交 Beta 审核并分发）
+  # ---------------------------------------------------------------------------
+  deploy-ios:
+    name: Build & Deploy iOS (TestFlight)
+    needs: [prepare, verify]
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: HSBRemoteFlutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Xcode
+        run: |
+          BEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$BEST_XCODE" ]; then
+            echo "🔧 选择 Xcode: $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Set up Flutter 3.44.9
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+
+      - name: Set up Ruby for Fastlane
+        if: needs.prepare.outputs.skip_upload != 'true'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+
+      - name: Install Fastlane
+        if: needs.prepare.outputs.skip_upload != 'true'
+        run: gem install fastlane --no-document
+
+      - name: Verify Apple Signing & App Store Connect Secrets
+        env:
+          CERT_B64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASS: ${{ secrets.P12_PASSWORD }}
+          FLUTTER_PP_B64: ${{ secrets.FLUTTER_IOS_PROVISION_PROFILE_BASE64 }}
+          LEGACY_PP_B64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_KEY_CONTENT }}
+        run: |
+          PP_B64="${FLUTTER_PP_B64:-$LEGACY_PP_B64}"
+          if [ -z "$CERT_B64" ] || [ -z "$P12_PASS" ] || [ -z "$PP_B64" ]; then
+            echo "❌ 缺少 Apple 签名证书或描述文件 Secrets："
+            echo "  - BUILD_CERTIFICATE_BASE64"
+            echo "  - P12_PASSWORD"
+            echo "  - FLUTTER_IOS_PROVISION_PROFILE_BASE64（推荐，或回退 BUILD_PROVISION_PROFILE_BASE64）"
+            exit 1
+          fi
+          if [ "${{ needs.prepare.outputs.skip_upload }}" != "true" ]; then
+            if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_CONTENT" ]; then
+              echo "❌ 缺少 App Store Connect API 密钥 Secrets："
+              echo "  - APP_STORE_CONNECT_KEY_ID"
+              echo "  - APP_STORE_CONNECT_ISSUER_ID"
+              echo "  - APP_STORE_CONNECT_KEY_CONTENT"
+              exit 1
+            fi
+          fi
+          echo "✅ iOS 发布密钥校验通过"
+
+      - name: Install Apple Certificate & Provisioning Profile
+        id: signing
+        env:
+          BUILD_CERT_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASS: ${{ secrets.P12_PASSWORD }}
+          FLUTTER_PP_B64: ${{ secrets.FLUTTER_IOS_PROVISION_PROFILE_BASE64 }}
+          LEGACY_PP_B64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASS: "hsb_flutter_kc_${{ github.run_id }}"
+        run: |
+          PP_B64="${FLUTTER_PP_B64:-$LEGACY_PP_B64}"
+          CERT_PATH="$RUNNER_TEMP/flutter_cert.p12"
+          PP_PATH="$RUNNER_TEMP/flutter_profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/flutter-signing.keychain-db"
+
+          echo -n "$BUILD_CERT_BASE64" | base64 --decode -o "$CERT_PATH"
+          echo -n "$PP_B64" | base64 --decode -o "$PP_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$P12_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security default-keychain -s "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          security cms -D -i "$PP_PATH" > "$RUNNER_TEMP/flutter_pp.plist"
+          PP_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/flutter_pp.plist")
+          PP_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/flutter_pp.plist")
+          PP_TEAM=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$RUNNER_TEMP/flutter_pp.plist")
+          PP_APP_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$RUNNER_TEMP/flutter_pp.plist")
+          BUNDLE_ID="${PP_APP_ID#${PP_TEAM}.}"
+
+          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$PP_UUID.mobileprovision"
+          echo "Profile UUID: $PP_UUID | Name: $PP_NAME | Team: $PP_TEAM | BundleID: $BUNDLE_ID"
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>teamID</key>
+            <string>$PP_TEAM</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_ID</key>
+              <string>$PP_NAME</string>
+            </dict>
+            <key>uploadBitcode</key>
+            <false/>
+            <key>compileBitcode</key>
+            <false/>
+            <key>stripSwiftSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          {
+            echo "pp_name=$PP_NAME"
+            echo "pp_team=$PP_TEAM"
+            echo "bundle_id=$BUNDLE_ID"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build iOS IPA
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build ipa --release \
+            --build-name="${{ needs.prepare.outputs.build_name }}" \
+            --build-number="${{ needs.prepare.outputs.ios_build_number }}" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hsb-remote-ios-${{ needs.prepare.outputs.channel }}-${{ needs.prepare.outputs.build_name }}-${{ needs.prepare.outputs.ios_build_number }}
+          path: HSBRemoteFlutter/build/ios/ipa/*.ipa
+          if-no-files-found: error
+
+      - name: Upload to TestFlight (${{ needs.prepare.outputs.channel }})
+        if: needs.prepare.outputs.skip_upload != 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_KEY_CONTENT }}
+          BETA_GROUP_INPUT: ${{ github.event.inputs.ios_external_group }}
+          BETA_GROUP_SECRET: ${{ secrets.APP_STORE_CONNECT_BETA_GROUP }}
+          IOS_EXTERNAL: ${{ needs.prepare.outputs.ios_external }}
+          BUNDLE_ID: ${{ steps.signing.outputs.bundle_id }}
+        run: |
+          IPA_PATH=$(ls build/ios/ipa/*.ipa | head -n1)
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          if echo "$ASC_KEY_CONTENT" | grep -q "BEGIN PRIVATE KEY"; then
+            printf '%s\n' "$ASC_KEY_CONTENT" > "$KEY_PATH"
+          else
+            echo -n "$ASC_KEY_CONTENT" | base64 --decode > "$KEY_PATH"
+          fi
+
+          API_KEY_JSON="$RUNNER_TEMP/asc_api_key.json"
+          python3 - "$ASC_KEY_ID" "$ASC_ISSUER_ID" "$KEY_PATH" "$API_KEY_JSON" <<'PY'
+          import json, sys
+          key_id, issuer_id, key_path, out_path = sys.argv[1:5]
+          with open(key_path, "r", encoding="utf-8") as f:
+              key_content = f.read()
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump({
+                  "key_id": key_id,
+                  "issuer_id": issuer_id,
+                  "key": key_content,
+                  "duration": 1200,
+                  "in_house": False,
+              }, f)
+          PY
+
+          if [ "$IOS_EXTERNAL" = "true" ]; then
+            EXTERNAL_GROUP="${BETA_GROUP_INPUT:-$BETA_GROUP_SECRET}"
+            if [ -n "$EXTERNAL_GROUP" ]; then
+              echo "🚀 main 分支 -> 上传 TestFlight 并提交外部公开测试组: $EXTERNAL_GROUP"
+              fastlane pilot upload \
+                --api_key_path "$API_KEY_JSON" \
+                --ipa "$IPA_PATH" \
+                --app_identifier "$BUNDLE_ID" \
+                --distribute_external true \
+                --groups "$EXTERNAL_GROUP" \
+                --submit_beta_review true \
+                --skip_waiting_for_build_processing false
+            else
+              echo "⚠️ 未配置 APP_STORE_CONNECT_BETA_GROUP，将上传至 TestFlight 并等待外部测试组配置后再公开分发。"
+              fastlane pilot upload \
+                --api_key_path "$API_KEY_JSON" \
+                --ipa "$IPA_PATH" \
+                --app_identifier "$BUNDLE_ID" \
+                --skip_waiting_for_build_processing true
+            fi
+          else
+            echo "🧪 dev 分支 -> 上传 TestFlight 内部分发（仅内部测试员）"
+            fastlane pilot upload \
+              --api_key_path "$API_KEY_JSON" \
+              --ipa "$IPA_PATH" \
+              --app_identifier "$BUNDLE_ID" \
+              --distribute_external false \
+              --skip_waiting_for_build_processing true
+          fi
+
+      - name: Cleanup Temporary Keychain & API Key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey_"*.p8 "$RUNNER_TEMP/asc_api_key.json" "$RUNNER_TEMP/flutter_cert.p12" "$RUNNER_TEMP/flutter_profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/flutter-signing.keychain-db"
+          if [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+            echo "🧹 临时钥匙串已安全清除"
+          fi

@@ -1,0 +1,473 @@
+{
+  "@@locale": "en",
+  "appTitle": "Tanghulu Remote",
+  "launchTagline": "Smart Cross-Platform TV & Desktop Hub",
+
+  "commonBack": "Back",
+  "commonCancel": "Cancel",
+  "commonConfirm": "Confirm",
+  "commonConnect": "Connect",
+  "commonDelete": "Delete",
+  "commonOk": "OK",
+  "commonRetry": "Retry",
+  "commonSave": "Save",
+  "commonSwitch": "Switch",
+  "commonGotIt": "Got It",
+  "commonNotNow": "Not Now",
+  "commonOffline": "Offline",
+  "commonReady": "Ready",
+  "commonLinking": "Linking...",
+  "commonClose": "Close",
+  "commonGenerate": "Generating...",
+
+  "homeQuickControlCenter": "QUICK CONTROL CENTER",
+  "homeOpenDualRemote": "Open Dual-Mode Remote",
+  "homeScanQr": "Scan QR",
+  "homeAiChat": "AI Chat",
+  "homeAiModels": "AI Models",
+  "homeSettings": "Settings",
+  "homeDevicesTitle": "TV & Desktop",
+  "homeDevicesAvailable": "{count} found",
+  "@homeDevicesAvailable": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "homeScanningHint": "Scanning for Apple TV, Windows / Mac hosts & TV browsers...",
+  "homeScanningSubHint": "Ensure all devices are on the same Wi-Fi, or tap \"Open Dual-Mode Remote\" / \"Scan QR\".",
+  "homeConnectByIp": "Connect by IP",
+  "homeWearableHardware": "Wearable & Hardware",
+  "homeWearableSummary": "Watch Hub · Actions {count}/{target} · Apps & Radar",
+  "@homeWearableSummary": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "target": { "type": "int" }
+    }
+  },
+  "homeDeviceType": "Device Type",
+  "homeDesktopHostPort": "Desktop Host (56890)",
+  "homeMacAirPlayPort": "Mac AirPlay (7000)",
+  "homeIpAddress": "IP Address",
+  "homeIpHint": "e.g. 192.168.1.50",
+  "homePort": "Port",
+
+  "remoteTabMain": "Remote",
+  "remoteTabApps": "Apps",
+  "remoteTabSystem": "System",
+  "remoteTabTouch": "Touch",
+  "remoteTabIptv": "IPTV",
+  "remoteTabPdf": "PDF",
+  "remoteStatusTv": "TV: {status}",
+  "@remoteStatusTv": {
+    "placeholders": {
+      "status": { "type": "String" }
+    }
+  },
+  "remoteStatusSys": "Sys: {status}",
+  "@remoteStatusSys": {
+    "placeholders": {
+      "status": { "type": "String" }
+    }
+  },
+  "remotePairPrompt": "TV not linked? Tap to scan pairing QR",
+  "remotePairReconnecting": "Connecting to TV... Tap to rescan QR",
+  "remotePairCodeHint": "Enter pairing code shown on screen",
+  "remotePairSubmit": "Pair",
+  "remoteSeekBack10": "-10s",
+  "remoteSeekForward10": "+10s",
+  "remotePlayPauseLines": "Play /\nPause",
+  "remoteHome": "Home",
+  "remoteMute": "Mute",
+  "remoteSleep": "Sleep",
+  "remoteWake": "Wake",
+  "remoteVolDown": "Vol -",
+  "remoteVolUp": "Vol +",
+  "remoteManageReconnect": "Reconnect",
+  "remoteManageRescan": "Rescan Pairing QR",
+  "remoteManageDisconnect": "Disconnect & Forget",
+
+  "keyboardTitle": "Send text to Mac / TV",
+  "keyboardDel": "Del",
+  "keyboardSpace": "Space",
+  "keyboardEnter": "Enter",
+  "keyboardHint": "Type to send to active focus...",
+
+  "touchpadSystemHint": "System Touch · Swipe focus · Tap to select",
+  "touchpadCursorHint": "1-finger move cursor · 2-finger smooth scroll",
+  "touchpadModeSystem": "System",
+  "touchpadModeCursor": "Cursor",
+  "touchpadNavBack": "Back",
+  "touchpadNavForward": "Forward",
+  "touchpadNavReload": "Reload",
+  "touchpadNavHome": "Home",
+  "touchpadNavZoom": "Zoom",
+  "touchpadLeftClick": "Left Click",
+  "touchpadRightBack": "Right / Back",
+
+  "appsEcosystemHeader": "Tanghulu Ecosystem",
+  "appsEcosystemTag": "One link · Instant",
+  "appsSystemHeader": "System & TV Apps",
+  "appBrowserName": "Tanghulu Browser",
+  "appBrowserSub": "4K WebKit · 5.5x Precision Cursor",
+  "appTvName": "Tanghulu TV",
+  "appTvSub": "Live TV · EPG Guide · Instant Switch",
+  "appPdfName": "Tanghulu PDF",
+  "appPdfSub": "Presentations · Wireless Laser Pen",
+  "appAppleTvSub": "Streaming movies & shows",
+  "appStoreSub": "TV app marketplace",
+  "appSettingsName": "Settings",
+  "appSettingsSub": "Core TV preferences",
+  "appMusicSub": "Lossless living room audio",
+  "appYoutubeSub": "Global videos & clips",
+  "appPhotosName": "Photos",
+  "appPhotosSub": "4K slideshows & albums",
+
+  "guideBrowserTitle": "Tanghulu TV Browser Control",
+  "guideBrowserSub": "Scan the TV QR code for precision cursor & live translation",
+  "guideBrowserStep1Title": "Open Tanghulu Browser on TV",
+  "guideBrowserStep1Detail": "Launch the app on Apple TV or Android TV using your remote.",
+  "guideBrowserStep2Title": "Show the pairing QR code",
+  "guideBrowserStep2Detail": "Open the Tanghulu Remote QR code from the sidebar or settings.",
+  "guideBrowserStep3Title": "Scan to pair instantly",
+  "guideBrowserStep3Detail": "Tap below to scan and establish an encrypted TLS 1.2 PSK link.",
+  "guideBrowserPrimary": "Scan TV QR Code",
+
+  "guideSystemTitle": "Native TV Remote Pairing",
+  "guideSystemSub": "Control TV home screen, volume, system keys and apps",
+  "guideSystemStep1Title": "Same local Wi-Fi network",
+  "guideSystemStep1Detail": "Ensure your phone and Apple TV / Android TV share the same Wi-Fi.",
+  "guideSystemStep2Title": "Check the code on TV screen",
+  "guideSystemStep2Detail": "Apple TV shows a 4-digit PIN; Android TV shows a 6-char hex code.",
+  "guideSystemStep3Title": "Enter code to pair permanently",
+  "guideSystemStep3Detail": "Enter the code on your phone once for automatic reconnection.",
+  "guideSystemPrimary": "Connect & Enter Code",
+
+  "iptvImportTitle": "Import M3U / IPTV Source",
+  "iptvSourceName": "Source Name",
+  "iptvM3uUrl": "M3U URL",
+  "iptvEpgUrl": "EPG URL (optional)",
+  "iptvImportBtn": "Import",
+  "iptvManageSources": "Manage Sources & EPG",
+  "iptvAddSource": "+ Import",
+  "iptvNoSources": "No synced sources yet. Tap \"+ Import\" to add an M3U playlist.",
+  "iptvChannelCount": "{count} channels",
+  "@iptvChannelCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "iptvSelectChannel": "Select a channel below",
+  "iptvConnectToBrowse": "Connect TV to select",
+  "iptvTvOffline": "TV Not Connected",
+  "iptvTowerChannel": "CHANNEL CH",
+  "iptvTowerVolume": "VOLUME VOL",
+  "iptvMute": "Mute",
+  "iptvPlay": "Play",
+  "iptvPause": "Pause",
+  "iptvEpg": "EPG",
+  "iptvList": "List",
+  "iptvRefresh": "Refresh",
+  "iptvFavorites": "Favorites",
+  "iptvFavoritesEmpty": "Favorite channels on TV or below for instant one-tap access.",
+  "iptvDirectoryTitle": "Channel Directory",
+  "iptvGroupAll": "All",
+  "iptvSearchHint": "Search channels",
+  "iptvNoMatching": "No matching channels. Check TV playlist or search filter.",
+  "iptvConnectToLoad": "Connect TV to load channels.",
+  "iptvLoadTimeout": "Channel list timed out. Make sure Tanghulu TV is open.",
+  "iptvRetry": "Retry",
+  "iptvNumberPad": "Number Pad",
+  "iptvEnterChannelNum": "Enter channel #",
+  "iptvAutoSwitchHint": "{digits} · auto switch in 2s",
+  "@iptvAutoSwitchHint": {
+    "placeholders": {
+      "digits": { "type": "String" }
+    }
+  },
+  "iptvWaitingPlay": "Connected · Ready",
+  "iptvPlayingNow": "Playing",
+  "iptvChannelUnit": "CH {digits}",
+  "@iptvChannelUnit": {
+    "placeholders": {
+      "digits": { "type": "String" }
+    }
+  },
+
+  "pdfPrevPage": "Prev Page",
+  "pdfNextPage": "Next Page",
+  "pdfJumpFirst": "First",
+  "pdfUndo": "Undo",
+  "pdfClear": "Clear",
+  "pdfJumpLast": "Last",
+  "pdfLaserTitle": "Laser & Canvas",
+  "pdfWideLaserTitle": "16:9 Live Laser & Canvas",
+  "pdfLinked": "Linked",
+  "pdfOffline": "Offline",
+  "pdfLaserActive": "Laser Spot",
+  "pdfPermanentInk": "Permanent Ink",
+  "pdfStrokeStats": "{count} strokes · {width}pt",
+  "@pdfStrokeStats": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "width": { "type": "int" }
+    }
+  },
+  "pdfBrushSettings": "Color & Stroke",
+  "pdfLaserModeLabel": "Laser Spotlight Mode",
+  "pdfInkModeLabel": "Persistent Annotation Mode",
+  "pdfTimerLabel": "Speaker Timer",
+  "pdfCanvasHint": "Swipe here to draw or highlight on TV",
+
+  "settingsTitle": "Settings",
+  "settingsSectionAi": "AI & Automation",
+  "settingsModelCenter": "AI Model Center",
+  "settingsModelCenterSub": "Custom API & on-device catalog",
+  "settingsAiLab": "On-Device AI Lab",
+  "settingsAiLabSub": "Live translate · TV control · Assistant",
+  "settingsSectionLang": "Language & Preferences",
+  "settingsAppLanguage": "App Language",
+  "settingsFollowSystem": "Follow System",
+  "settingsSrcLang": "Source Language",
+  "settingsDstLang": "Target Language",
+  "settingsAutoDetect": "Auto Detect",
+  "settingsPickSrcTitle": "Select Source Language",
+  "settingsPickDstTitle": "Select Target Language",
+  "settingsSectionAbout": "About & Support",
+  "settingsOpenSource": "Open Source Libraries",
+  "settingsPrivacy": "Privacy Policy",
+  "settingsPrivacyBody": "Tanghulu Remote uses 100% local peer-to-peer encrypted communication.\nAll commands and pairing keys stay securely on your device and are never uploaded to third-party servers.",
+  "settingsContact": "Contact Us",
+  "settingsContactBody": "Tanghulu Team\nFor feedback or technical support, please reach out via App Store reviews or project issues.",
+  "settingsAbout": "About Us",
+  "settingsAboutTitle": "About Tanghulu Remote",
+  "settingsAboutBody": "Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.5 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.",
+  "settingsFooterVersion": "Tanghulu Remote Flutter v1.0.5 (1)",
+
+  "aiModelsTitle": "AI Models",
+  "aiModelsApiConfig": "API Config",
+  "aiModelsAddModel": "Add Model",
+  "aiModelsSectionEngine": "Engine & Translation",
+  "aiModelsActiveEngine": "Active AI Engine",
+  "aiModelsEngineBuiltIn": "Built-in AI Engine (Ready)",
+  "aiModelsEngineCustom": "Custom API · {model}",
+  "@aiModelsEngineCustom": {
+    "placeholders": {
+      "model": { "type": "String" }
+    }
+  },
+  "aiModelsCustomApi": "Custom LLM API Mode",
+  "aiModelsCustomApiSub": "Connect directly to Ollama / LMStudio / DeepSeek or OpenAI APIs.",
+  "aiModelsNativeTrans": "System Translation Engine",
+  "aiModelsNativeTransSub": "Prefer native translation; reserve local LLM for JS scripting.",
+  "aiModelsSectionCatalog": "On-Device Model Catalog",
+  "aiModelsDownload": "Download",
+  "aiModelsDownloadHint": "Model {name} ({size}) download is hosted on the desktop companion.",
+  "@aiModelsDownloadHint": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "aiModelsAddHint": "Recommended: configure LAN Ollama or cloud APIs via \"API Config\".",
+  "aiModelsConfigTitle": "Custom LLM API Settings",
+  "aiModelsConfigSub": "Supports Ollama / LMStudio / DeepSeek / OpenAI-compatible endpoints",
+  "aiModelsPresetLabel": "Provider Preset",
+  "aiModelsEndpointLabel": "API Endpoint",
+  "aiModelsModelLabel": "Model Name",
+  "aiModelsKeyLabel": "API Key (encrypted)",
+  "aiModelsSaveBtn": "Save Configuration",
+  "aiModelsSavedToast": "LLM API configuration saved securely",
+  "aiModelsSyncedFrom": "Synced from desktop host \"{name}\"",
+  "@aiModelsSyncedFrom": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+
+  "aiLabTitle": "On-Device AI Lab",
+  "aiAssistantTitle": "AI Assistant",
+  "aiLabEngineReadyBuiltIn": "Built-in AI Engine Ready (Instant Response)",
+  "aiLabEngineReadyCustom": "Custom LLM API Ready ({model})",
+  "@aiLabEngineReadyCustom": {
+    "placeholders": {
+      "model": { "type": "String" }
+    }
+  },
+  "aiLabTabTranslate": "Translate",
+  "aiLabTabControl": "TV Control",
+  "aiLabTabAssistant": "Assistant",
+  "aiLabFrom": "From: {lang}",
+  "@aiLabFrom": {
+    "placeholders": {
+      "lang": { "type": "String" }
+    }
+  },
+  "aiLabTo": "To: {lang}",
+  "@aiLabTo": {
+    "placeholders": {
+      "lang": { "type": "String" }
+    }
+  },
+  "aiLabPromptTrans1": "Translate: 'Hello world'",
+  "aiLabPromptTrans2": "Translate: 'Enjoy the movie'",
+  "aiLabPromptTrans3": "Translate: 'See you soon'",
+  "aiLabPromptCtrl1": "Open TV browser",
+  "aiLabPromptCtrl2": "Volume up twice",
+  "aiLabPromptCtrl3": "Mute and pause",
+  "aiLabPromptAsst1": "Recommend a sci-fi film",
+  "aiLabPromptAsst2": "How to pair TV?",
+  "aiLabPromptAsst3": "List TV features",
+  "aiLabInputHint": "Enter text to translate with on-device AI...",
+  "aiLabStartBtn": "Start AI Generation",
+  "aiLabDisclaimer": "Note: AI output is generated locally for reference only.",
+  "aiLabEmptyChatHint": "Tap a quick prompt or ask {name}",
+  "@aiLabEmptyChatHint": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "aiLabChatInputHint": "Type a message...",
+
+  "watchPageTitle": "Wearable & Hardware",
+  "watchHintIos": "Keep this app open while using your Watch.",
+  "watchHintOther": "Keep your phone and TV on the same Wi-Fi.",
+  "watchSyncEngineIos": "WATCH SYNC ENGINE",
+  "watchSyncEngineOther": "CROSS-PLATFORM ENGINE",
+  "watchTvLinkTitle": "TV HARDWARE LINK",
+  "watchTvLinkConnected": "Connected · {name}",
+  "@watchTvLinkConnected": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "watchTvLinkOffline": "Offline · Tap for pairing guide",
+  "watchLatestAction": "LATEST ACTION",
+  "watchActionsProgress": "Actions {count}/{target}",
+  "@watchActionsProgress": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "target": { "type": "int" }
+    }
+  },
+  "watchWaitingSignal": "Waiting for next gesture or button event...",
+  "watchGoalDialogTitle": "Daily Interaction Goal",
+  "watchGoalDialogDesc": "Track daily watch gestures and remote interactions.",
+  "watchGoalSave": "Save Goal",
+  "watchGesturesTitleIos": "Apple Watch Gestures",
+  "watchGesturesTitleOther": "Low-Latency LAN Link",
+  "watchActive": "Active",
+  "watchMetricLatency": "Latency",
+  "watchMetricProtocol": "Protocol",
+  "watchMetricSync": "Sync",
+  "watchMetricFull": "Full",
+  "watchGesturesDescIos": "Use Digital Crown to switch channels, double-tap to confirm, or shake to refresh.",
+  "watchGesturesDescOther": "Direct BouncyCastle TLS 1.2 PSK link with NsdManager auto discovery.",
+  "watchEcosystemTitle": "Ecosystem Apps",
+  "watchQuickLaunch": "Quick Launch",
+  "watchRadarTitle": "mDNS Zero-Config Radar",
+  "watchRadarDesc": "Supports Apple TV, Windows / Mac hosts & Tanghulu TV/Browser.",
+
+  "macAirPlayDirect": "AirPlay Direct",
+  "macPlayingStatus": "Playing · Native macOS AirPlay Audio",
+  "macIdleStatus": "macOS Native AirPlay Media Control",
+  "macZeroInstallHint": "Native macOS AirPlay · 100% Zero-Install",
+  "macHelpTitle": "macOS Native AirPlay",
+  "macHelpBody": "Enable the built-in receiver on your Mac:\n\nSystem Settings → General → AirDrop & Handoff → turn on AirPlay Receiver to control playback and volume.",
+
+  "desktopHostLinked": "{os} Host Linked",
+  "@desktopHostLinked": {
+    "placeholders": {
+      "os": { "type": "String" }
+    }
+  },
+  "desktopTabTouch": "Touch",
+  "desktopTabKeys": "Keys",
+  "desktopTabPanel": "Panel",
+  "desktopTabView": "View",
+  "desktopTabChat": "Chat",
+  "desktopTrackpadHint": "Trackpad · 1-finger move/click · 2-finger scroll/right-click",
+  "desktopActionBack": "Back",
+  "desktopActionPlayPause": "Play/Pause",
+  "desktopActionDesktop": "Desktop",
+  "desktopTelemetryTitle": "Live Telemetry",
+  "desktopBatteryCharging": "Charging {percent}%",
+  "@desktopBatteryCharging": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "desktopBatteryLevel": "Battery {percent}%",
+  "@desktopBatteryLevel": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "desktopCpuLoad": "CPU Load",
+  "desktopMemory": "RAM ({percent}%)",
+  "@desktopMemory": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "desktopDiskFree": "Disk Free",
+  "desktopNetwork": "Network",
+  "desktopActiveApp": "Active app: {app}",
+  "@desktopActiveApp": {
+    "placeholders": {
+      "app": { "type": "String" }
+    }
+  },
+  "desktopDefaultApp": "Desktop",
+  "desktopUptime": "Up {hours}h{minutes}m",
+  "@desktopUptime": {
+    "placeholders": {
+      "hours": { "type": "int" },
+      "minutes": { "type": "int" }
+    }
+  },
+  "desktopAudioDisplay": "Audio & Display",
+  "desktopMutedRestore": "Muted · Restore",
+  "desktopMuteAll": "Mute",
+  "desktopPowerTitle": "Power & Display",
+  "desktopPowerLock": "Lock",
+  "desktopPowerDisplaySleep": "Display Off",
+  "desktopPowerSleep": "Sleep",
+  "desktopPowerReboot": "Reboot",
+  "desktopPowerShutdown": "Shutdown",
+  "desktopConfirmSleepTitle": "Put computer to sleep?",
+  "desktopConfirmSleepMsg": "The desktop host will pause while sleeping until woken up.",
+  "desktopConfirmRebootTitle": "Reboot computer now?",
+  "desktopConfirmRebootMsg": "Unsaved files may be lost during restart.",
+  "desktopConfirmShutdownTitle": "Shut down computer now?",
+  "desktopConfirmShutdownMsg": "The computer will go offline immediately.",
+  "desktopConfirmExec": "Confirm",
+  "desktopClipboardTitle": "Clipboard & Quick Actions",
+  "desktopPushClipboard": "Send Clipboard",
+  "desktopPullClipboard": "Get Clipboard",
+  "desktopSyncAiConfig": "Sync Desktop AI Config",
+  "desktopMonitorWaiting": "Establishing secure stream...",
+  "desktopMonitorTapToStart": "Tap below to start screen monitor",
+  "desktopDirectTouchOn": "Direct Touch: ON",
+  "desktopViewOnly": "View Only",
+  "desktopSnapshot": "Snapshot",
+  "desktopSnapshotSaved": "Snapshot saved to Photos",
+  "desktopSnapshotFailed": "Failed to save snapshot",
+
+  "scannerTitle": "Scan Pairing QR",
+  "scannerPasteTooltip": "Paste URL",
+  "scannerPasteTitle": "Paste Pairing URL",
+  "scannerPasteHint": "hsbremote://pair?... or hsbremote://desktop?...",
+  "scannerHint": "Point camera at the QR code on Tanghulu TV Browser or Desktop Host",
+  "scannerInvalidQr": "Unrecognized pairing QR: {raw}",
+  "@scannerInvalidQr": {
+    "placeholders": {
+      "raw": { "type": "String" }
+    }
+  },
+  "deviceKindAppleTv": "Apple TV Native",
+  "deviceKindAndroidTv": "Android TV",
+  "deviceKindBrowserTv": "Tanghulu TV Browser",
+  "deviceKindMacAirPlay": "Mac AirPlay",
+  "deviceKindDesktopHost": "Desktop Host",
+  "scannerPairFailed": "Invalid pairing data or connection failed"
+}
