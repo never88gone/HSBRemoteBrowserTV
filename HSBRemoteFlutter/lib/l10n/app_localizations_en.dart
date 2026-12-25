@@ -604,10 +604,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAboutBody =>
-      'Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.5 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.';
+      'Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.6 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.';
 
   @override
-  String get settingsFooterVersion => 'Tanghulu Remote Flutter v1.0.5 (1)';
+  String get settingsFooterVersion => 'Tanghulu Remote Flutter v1.0.6 (1)';
 
   @override
   String get aiModelsTitle => 'AI Models';

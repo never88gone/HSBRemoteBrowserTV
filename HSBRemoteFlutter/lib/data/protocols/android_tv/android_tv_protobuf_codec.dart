@@ -215,7 +215,7 @@ abstract final class AndroidTVRemoteMessageBuilder {
     String model = 'HSBRemote',
     String vendor = 'Tanghulu',
     String packageName = 'com.nevergone.hsbremote',
-    String appVersion = '1.0.5',
+    String appVersion = '1.0.6',
   }) {
     final w = ProtobufWriter();
     w.writeMessageField(1, (cfg) {

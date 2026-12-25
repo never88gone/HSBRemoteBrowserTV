@@ -1,7 +1,7 @@
 name: hsb_remote_flutter
 description: "糖葫芦遥控器 (Tanghulu Smart Remote) - 跨平台 Flutter 遥控器与端侧 AI 交互中枢"
 publish_to: 'none'
-version: 1.0.5+1
+version: 1.0.6+1
 
 environment:
   sdk: ^3.12.2

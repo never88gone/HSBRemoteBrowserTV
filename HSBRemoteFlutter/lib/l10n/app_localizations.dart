@@ -1223,13 +1223,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAboutBody.
   ///
   /// In en, this message translates to:
-  /// **'Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.5 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.'**
+  /// **'Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.6 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.'**
   String get settingsAboutBody;
 
   /// No description provided for @settingsFooterVersion.
   ///
   /// In en, this message translates to:
-  /// **'Tanghulu Remote Flutter v1.0.5 (1)'**
+  /// **'Tanghulu Remote Flutter v1.0.6 (1)'**
   String get settingsFooterVersion;
 
   /// No description provided for @aiModelsTitle.

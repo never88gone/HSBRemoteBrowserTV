@@ -240,8 +240,8 @@
   "settingsContactBody": "Tanghulu Team\nFor feedback or technical support, please reach out via App Store reviews or project issues.",
   "settingsAbout": "About Us",
   "settingsAboutTitle": "About Tanghulu Remote",
-  "settingsAboutBody": "Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.5 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.",
-  "settingsFooterVersion": "Tanghulu Remote Flutter v1.0.5 (1)",
+  "settingsAboutBody": "Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.6 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.",
+  "settingsFooterVersion": "Tanghulu Remote Flutter v1.0.6 (1)",
 
   "aiModelsTitle": "AI Models",
   "aiModelsApiConfig": "API Config",

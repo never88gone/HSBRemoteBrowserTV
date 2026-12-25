@@ -594,10 +594,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAboutBody =>
-      '糖葫芦遥控器 (Flutter 跨平台版)\n版本 1.0.5 (Build 1)\n支持 Android 与 iOS 双平台，覆盖糖葫芦大屏浏览器、Android TV、Apple TV、macOS 隔空播放与桌面宿主。';
+      '糖葫芦遥控器 (Flutter 跨平台版)\n版本 1.0.6 (Build 1)\n支持 Android 与 iOS 双平台，覆盖糖葫芦大屏浏览器、Android TV、Apple TV、macOS 隔空播放与桌面宿主。';
 
   @override
-  String get settingsFooterVersion => '糖葫芦遥控器 Flutter 跨平台版 v1.0.5 (1)';
+  String get settingsFooterVersion => '糖葫芦遥控器 Flutter 跨平台版 v1.0.6 (1)';
 
   @override
   String get aiModelsTitle => 'AI 模型中心';

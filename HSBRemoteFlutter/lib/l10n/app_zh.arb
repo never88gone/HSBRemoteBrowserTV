@@ -198,8 +198,8 @@
   "settingsContactBody": "糖葫芦团队（Tanghulu Team）\n如需反馈或技术支持，请通过应用商店评论或项目工单渠道联系。",
   "settingsAbout": "关于我们",
   "settingsAboutTitle": "关于糖葫芦遥控器",
-  "settingsAboutBody": "糖葫芦遥控器 (Flutter 跨平台版)\n版本 1.0.5 (Build 1)\n支持 Android 与 iOS 双平台，覆盖糖葫芦大屏浏览器、Android TV、Apple TV、macOS 隔空播放与桌面宿主。",
-  "settingsFooterVersion": "糖葫芦遥控器 Flutter 跨平台版 v1.0.5 (1)",
+  "settingsAboutBody": "糖葫芦遥控器 (Flutter 跨平台版)\n版本 1.0.6 (Build 1)\n支持 Android 与 iOS 双平台，覆盖糖葫芦大屏浏览器、Android TV、Apple TV、macOS 隔空播放与桌面宿主。",
+  "settingsFooterVersion": "糖葫芦遥控器 Flutter 跨平台版 v1.0.6 (1)",
 
   "aiModelsTitle": "AI 模型中心",
   "aiModelsApiConfig": "API配置",
