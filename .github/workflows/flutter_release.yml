@@ -85,11 +85,11 @@ jobs:
           BUILD_NAME="${{ github.event.inputs.build_name }}"
           BUILD_NAME="${BUILD_NAME:-$PUBSPEC_VER}"
 
-          # Android Google Play versionCode 必须为 32 位正整数 (<= 2100000000)
-          # 使用 (Unix 时间戳 - 1700000000) 保证单调递增且远低于 int32 上限
-          ANDROID_VERSION_CODE=$(($(date +%s) - 1700000000))
-          # iOS CFBundleVersion 使用 YYYYMMDDHHMMSS（与现有 HSBWatchApp 发布流程一致）
-          IOS_BUILD_NUMBER=$(date -u +"%Y%m%d%H%M%S")
+          # 双端统一编译号格式：YYDDDHHMM（2位年 + 当年第几天001-366 + 时分，Asia/Shanghai）
+          # 例如 2026 年第 1 天 20:14 -> 260012014（最大值 993662359 < Google Play int32 上限 2147483647）
+          BUILD_NUMBER=$(TZ=Asia/Shanghai date +"%y%j%H%M")
+          ANDROID_VERSION_CODE="$BUILD_NUMBER"
+          IOS_BUILD_NUMBER="$BUILD_NUMBER"
           SKIP_UPLOAD="${{ github.event.inputs.skip_upload || 'false' }}"
 
           {

@@ -13,9 +13,8 @@
 
 ## 版本号与递增策略
 
-- **营销版本号 (`build_name`)**：读取 `HSBRemoteFlutter/pubspec.yaml` 中 `version:` 的主版本号（当前 `1.0.5`）。
-- **Android `versionCode`**：使用 `$(($(date +%s) - 1700000000))`，保证单调递增且远小于 Google Play int32 上限 `2100000000`。
-- **iOS `buildNumber`**：使用 `YYYYMMDDHHMMSS` UTC 时间戳（与现有 `HSBWatchApp` 发布规范一致）。
+- **营销版本号 (`build_name`)**：读取 `HSBRemoteFlutter/pubspec.yaml` 中 `version:` 的主版本号（当前 `1.0.6`）。
+- **双端统一编译号（Android `versionCode` / iOS `buildNumber`）**：使用 `YYDDDHHMM`（`TZ=Asia/Shanghai date +"%y%j%H%M"`，即 2 位年 + 当年第几天 `001`–`366` + 时分；例如 2026 年第 1 天 20:14 为 `260012014`，最大值 `993662359` 小于 Google Play `int32` 上限 `2147483647`）。
 
 ## 需要配置的 GitHub Secrets
 
