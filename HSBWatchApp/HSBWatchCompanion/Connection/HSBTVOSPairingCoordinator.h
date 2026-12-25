@@ -33,6 +33,7 @@ didCompleteSecurePairingWithRecord:(NSDictionary<NSString *, NSString *> *)recor
 @property (nonatomic, copy, nullable) NSString *pairingHost;
 @property (nonatomic, copy, nullable) NSString *pairingPort;
 @property (nonatomic, copy, nullable) NSString *pairingName;
+@property (nonatomic, copy, nullable) NSString *pairingPlatform;
 @property (nonatomic, strong, nullable) NSDate *pairingExpirationDate;
 @property (nonatomic, copy, nullable) NSString *deviceID;
 @property (nonatomic, copy, nullable) NSString *deviceKey;

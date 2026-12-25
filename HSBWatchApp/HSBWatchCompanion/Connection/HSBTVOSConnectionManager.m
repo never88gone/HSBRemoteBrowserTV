@@ -17,6 +17,8 @@
 @property (nonatomic, assign) BOOL isConnected;
 @property (nonatomic, strong, nullable) nw_connection_t connection;
 @property (nonatomic, copy, nullable) NSString *deviceName;
+@property (nonatomic, copy, nullable) NSString *connectedTVID;
+@property (nonatomic, copy, nullable) NSString *connectedPlatform;
 @property (nonatomic, strong, nullable) nw_endpoint_t currentEndpoint;
 @property (nonatomic, strong) dispatch_queue_t queue;
 @property (nonatomic, strong) HSBTVOSPairingCoordinator *pairingCoordinator;
@@ -218,11 +220,15 @@
     if (host.length == 0) return NO;
     NSLog(@"[BonjourBridge] Auto-connecting to last paired TV: %@ (%@:%@)", name, host, portStr);
     nw_endpoint_t endpoint = nw_endpoint_create_host(host.UTF8String, portStr.UTF8String);
-    [self connectToEndpoint:endpoint deviceName:name];
+    [self connectToEndpoint:endpoint deviceName:name tvID:record[@"tvID"]];
     return YES;
 }
 
 - (void)connectToEndpoint:(nw_endpoint_t)endpoint deviceName:(NSString *)deviceName {
+    [self connectToEndpoint:endpoint deviceName:deviceName tvID:nil];
+}
+
+- (void)connectToEndpoint:(nw_endpoint_t)endpoint deviceName:(NSString *)deviceName tvID:(nullable NSString *)tvID {
     self.currentEndpoint = endpoint;
     self.deviceName = deviceName;
 
@@ -239,12 +245,15 @@
     }
 
     if (!self.pairingCoordinator.pairingToken || self.pairingCoordinator.pairedTVRecord) {
-        const char *epHost = nw_endpoint_get_hostname(endpoint);
+        const char *epHost = (nw_endpoint_get_type(endpoint) == nw_endpoint_type_host) ? nw_endpoint_get_hostname(endpoint) : NULL;
         NSString *targetHost = epHost ? [NSString stringWithUTF8String:epHost] : nil;
-        NSDictionary *record = [HSBTVOSKeychainStore findRecordMatchingHost:targetHost deviceName:deviceName];
+        NSDictionary *record = [HSBTVOSKeychainStore findRecordMatchingTVID:tvID host:targetHost deviceName:deviceName];
         if (!record && self.pairingCoordinator.pairedTVRecord) {
             NSString *existingHost = self.pairingCoordinator.pairedTVRecord[@"host"];
-            if (targetHost.length == 0 || [existingHost isEqualToString:targetHost]) {
+            NSString *existingTVID = self.pairingCoordinator.pairedTVRecord[@"tvID"];
+            BOOL sameTVID = (tvID.length > 0 && [existingTVID isEqualToString:tvID]);
+            BOOL sameHost = (tvID.length == 0 && (targetHost.length == 0 || [existingHost isEqualToString:targetHost]));
+            if (sameTVID || sameHost) {
                 record = self.pairingCoordinator.pairedTVRecord;
             }
         }
@@ -252,6 +261,8 @@
             self.deviceName = record[@"name"];
         }
         self.pairingCoordinator.pairedTVRecord = record;
+        self.connectedTVID = record[@"tvID"];
+        self.connectedPlatform = record[@"platform"];
         if (!record || [HSBTVOSKeychainStore dataFromBase64URLString:record[@"key"] ?: @""].length != 32) {
             NSLog(@"[BonjourBridge] No valid pairing record for %@ (%@); waiting for QR pairing.", deviceName ?: @"Apple TV", targetHost ?: @"unknown");
             self.isConnected = NO;
@@ -344,12 +355,15 @@
 }
 
 - (void)pairingCoordinator:(HSBTVOSPairingCoordinator *)coordinator didCompleteSecurePairingWithRecord:(NSDictionary<NSString *,NSString *> *)record endpoint:(nw_endpoint_t)endpoint {
-    NSString *name = self.deviceName ?: record[@"name"] ?: @"Apple TV";
+    NSString *name = self.deviceName ?: record[@"name"] ?: @"TV";
+    NSString *tvID = record[@"tvID"];
+    self.connectedTVID = tvID;
+    self.connectedPlatform = record[@"platform"];
     NSUInteger generation = self.connectionGeneration;
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.15 * NSEC_PER_SEC)), self.queue, ^{
         if (generation != weakSelf.connectionGeneration || !endpoint) return;
-        [weakSelf connectToEndpoint:endpoint deviceName:name];
+        [weakSelf connectToEndpoint:endpoint deviceName:name tvID:tvID];
     });
 }
 
@@ -365,19 +379,32 @@
 - (void)pairingCoordinator:(HSBTVOSPairingCoordinator *)coordinator didAuthenticateConnection:(nw_connection_t)connection message:(NSString *)message {
     if (self.connection != connection || self.isConnected) return;
     self.isConnected = YES;
+    self.connectedTVID = coordinator.pairedTVRecord[@"tvID"] ?: coordinator.pairingTVID;
+    self.connectedPlatform = coordinator.pairedTVRecord[@"platform"] ?: coordinator.pairingPlatform;
     [self.heartbeatCoordinator resetReconnectAttempts];
     [self.heartbeatCoordinator stopReconnect];
     [self.heartbeatCoordinator startHeartbeat];
+    NSMutableDictionary *userInfo = [@{
+        HSBConnectionStateKeyState: @(nw_connection_state_ready),
+        HSBConnectionStateKeyMessage: message
+    } mutableCopy];
+    if (self.connectedTVID.length > 0) {
+        userInfo[@"tvID"] = self.connectedTVID;
+    }
+    if (self.connectedPlatform.length > 0) {
+        userInfo[@"platform"] = self.connectedPlatform;
+    }
     [[NSNotificationCenter defaultCenter] postNotificationName:HSBTVOSConnectionStateNotification
                                                         object:self
-                                                      userInfo:@{HSBConnectionStateKeyState: @(nw_connection_state_ready),
-                                                                 HSBConnectionStateKeyMessage: message}];
+                                                      userInfo:userInfo];
 }
 
 - (void)disconnect {
     [self.heartbeatCoordinator suspendAll];
     self.currentEndpoint = nil;
     self.deviceName = nil;
+    self.connectedTVID = nil;
+    self.connectedPlatform = nil;
     [self.pairingCoordinator clearPairingSession];
     if (self.connection) {
         nw_connection_cancel(self.connection);

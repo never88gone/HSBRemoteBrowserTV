@@ -208,7 +208,7 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             DualModeRemoteCoordinator.shared.setCurrentTarget(device: device)
             let targetPort = device.port > 0 ? Int(device.port) : Int(HSBRemoteConstants.screenDefaultPort)
             let screenEndpoint = device.rawEndpoint ?? nw_endpoint_create_host(device.host, "\(targetPort)")
-            HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name)
+            HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name, tvID: device.id)
             
             var hasCompleted = false
             var timeoutItem: DispatchWorkItem?
@@ -244,9 +244,17 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
                 forName: .HSBTVOSConnectionState,
                 object: nil,
                 queue: .main
-            ) { _ in
+            ) { note in
                 if DualModeRemoteCoordinator.shared.isConnected(to: device) {
                     finish(true, nil)
+                    return
+                }
+                // 未配对被立即取消时无需干等 15 秒，直接返回提示引导扫码
+                if let stateRaw = (note.userInfo?[HSBConnectionStateKeyState] as? NSNumber)?.intValue,
+                   stateRaw == Int(nw_connection_state_cancelled.rawValue),
+                   let msg = note.userInfo?[HSBConnectionStateKeyMessage] as? String,
+                   msg.contains("二维码") {
+                    finish(false, msg)
                 }
             }
             
@@ -399,7 +407,7 @@ public final class HSBModernRemoteHostingController: UIHostingController<ModernR
             DualModeRemoteCoordinator.shared.connectToAndroidNative(host: device.host, deviceName: device.name, port: androidPort)
             if device.isBrowserApp {
                 let screenEndpoint = nw_endpoint_create_host(device.host, "\(HSBRemoteConstants.screenDefaultPort)")
-                HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name)
+                HSBTVOSConnectionManager.shared().connect(to: screenEndpoint, deviceName: device.name, tvID: device.id)
             }
         } else {
             DualModeRemoteCoordinator.shared.currentMode = .nativeOnly

@@ -163,7 +163,7 @@ import AVFoundation
         view.addSubview(tipCardView)
         
         promptLabel.translatesAutoresizingMaskIntoConstraints = false
-        promptLabel.text = "对准 Apple TV 屏幕上的【遥控配对】二维码\n即可在 0.5 秒内自动建立双向安全加密连接"
+        promptLabel.text = "对准电视（Apple TV / Android TV）屏幕上的【遥控配对】二维码\n即可自动建立双向安全加密连接"
         promptLabel.font = .systemFont(ofSize: 15, weight: .medium)
         promptLabel.textColor = .white
         promptLabel.textAlignment = .center

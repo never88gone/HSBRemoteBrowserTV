@@ -455,6 +455,11 @@ public struct ModernRemoteContainerView: View {
               !coord.isCurrentTargetMac,
               !coord.isCurrentTargetDesktopHost else { return }
         
+        if coord.isCurrentTargetAndroidTV && !coord.isCurrentTargetNativeAndroidTV {
+            NSLog("[ModernRemote] Target is Android TV browser-only (%@); skipping Apple TV native discovery.", coord.currentTargetDeviceName)
+            return
+        }
+        
         if coord.isCurrentTargetNativeAndroidTV,
            !coord.currentTargetHost.isEmpty {
             let host = coord.currentTargetHost

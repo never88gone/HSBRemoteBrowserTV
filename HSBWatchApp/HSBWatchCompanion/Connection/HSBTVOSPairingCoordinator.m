@@ -24,6 +24,7 @@
     self.pairingHost = nil;
     self.pairingPort = nil;
     self.pairingName = nil;
+    self.pairingPlatform = nil;
     self.deviceKey = nil;
     self.isAuthenticating = NO;
 }
@@ -68,10 +69,12 @@
     }
     
     NSString *deviceID = [HSBTVOSKeychainStore savedDeviceID];
+    NSString *platform = [values[@"platform"] lowercaseString];
     self.pairingTVID = tvID;
     self.pairingName = name;
     self.pairingHost = host;
     self.pairingPort = values[@"port"] ?: [@(port) stringValue];
+    self.pairingPlatform = (platform.length > 0) ? platform : nil;
     self.pairingToken = token;
     self.pairingExpirationDate = [NSDate dateWithTimeIntervalSince1970:expiry];
     self.deviceID = deviceID;
@@ -127,6 +130,22 @@
     if ([action isEqualToString:@"remote_hello_ack"] || [action isEqualToString:@"remote_pairing_complete"]) {
         NSString *expectedTVID = self.pairingTVID ?: self.pairedTVRecord[@"tvID"];
         NSString *actualTVID = [json[@"tvID"] isKindOfClass:[NSString class]] ? json[@"tvID"] : @"";
+        NSString *serverPlatform = [json[@"platform"] isKindOfClass:[NSString class]] ? [json[@"platform"] lowercaseString] : nil;
+        if (serverPlatform.length > 0) {
+            self.pairingPlatform = serverPlatform;
+            if (actualTVID.length > 0 && self.pairedTVRecord && ![self.pairedTVRecord[@"platform"] isEqualToString:serverPlatform]) {
+                NSMutableDictionary *updated = [self.pairedTVRecord mutableCopy];
+                updated[@"platform"] = serverPlatform;
+                self.pairedTVRecord = updated;
+                NSMutableArray *records = [[HSBTVOSKeychainStore pairedTVRecords] mutableCopy];
+                NSIndexSet *existing = [records indexesOfObjectsPassingTest:^BOOL(NSDictionary *item, NSUInteger idx, BOOL *stop) {
+                    return [item[@"tvID"] isEqualToString:actualTVID];
+                }];
+                [records removeObjectsAtIndexes:existing];
+                [records addObject:updated];
+                [HSBTVOSKeychainStore savePairedTVRecords:records];
+            }
+        }
         NSArray *capabilities = [json[@"capabilities"] isKindOfClass:[NSArray class]] ? json[@"capabilities"] : @[];
         NSSet *negotiated = [NSSet setWithArray:capabilities];
         NSMutableSet *missingCapabilities = [NSMutableSet setWithArray:@[@"remote-control", @"iptv", @"epg", @"playback"]];
@@ -158,14 +177,18 @@
 }
 
 - (void)completeSecurePairingWithEndpoint:(nullable nw_endpoint_t)endpoint connection:(nw_connection_t)connection {
-    NSDictionary *record = @{
+    NSMutableDictionary *mutableRecord = [@{
         @"tvID": self.pairingTVID ?: @"",
-        @"name": self.pairingName ?: @"Apple TV",
+        @"name": self.pairingName ?: @"TV",
         @"host": self.pairingHost ?: @"",
         @"port": self.pairingPort ?: @"56789",
         @"deviceID": self.deviceID ?: @"",
         @"key": self.deviceKey ?: @""
-    };
+    } mutableCopy];
+    if (self.pairingPlatform.length > 0) {
+        mutableRecord[@"platform"] = self.pairingPlatform;
+    }
+    NSDictionary *record = [mutableRecord copy];
     
     NSMutableArray *records = [[HSBTVOSKeychainStore pairedTVRecords] mutableCopy];
     NSIndexSet *existing = [records indexesOfObjectsPassingTest:^BOOL(NSDictionary *item, NSUInteger idx, BOOL *stop) {

@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL isConnected;
 @property (nonatomic, strong, readonly, nullable) nw_connection_t connection;
 @property (nonatomic, copy, readonly, nullable) NSString *deviceName;
+@property (nonatomic, copy, readonly, nullable) NSString *connectedTVID;
+@property (nonatomic, copy, readonly, nullable) NSString *connectedPlatform;
 @property (nonatomic, strong, readonly, nullable) nw_endpoint_t currentEndpoint;
 @property (nonatomic, readonly) BOOL isAppInBackground;
 @property (nonatomic, readonly) BOOL isReconnecting;
@@ -23,6 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)pairedTVRecords;
 
 - (void)connectToEndpoint:(nw_endpoint_t)endpoint deviceName:(NSString *)deviceName;
+- (void)connectToEndpoint:(nw_endpoint_t)endpoint deviceName:(NSString *)deviceName tvID:(nullable NSString *)tvID;
 - (void)connectToPairingURL:(NSURL *)pairingURL;
 - (BOOL)connectToLastPairedTV;
 - (void)disconnect;

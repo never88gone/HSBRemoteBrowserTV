@@ -51,6 +51,18 @@ public struct HSBWatchCompanionApp: App {
                     onScanPairingURL: { scannedURL in
                         router.isQRScannerPresented = false
                         DualModeRemoteCoordinator.shared.handleScannedPairingURL(scannedURL)
+                        if scannedURL.host?.lowercased() == "pair" {
+                            if router.path.last != .remote {
+                                router.push(.remote)
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                NotificationCenter.default.post(
+                                    name: Notification.Name("HSBSwitchRemoteTabNotification"),
+                                    object: nil,
+                                    userInfo: ["tab": 1]
+                                )
+                            }
+                        }
                     },
                     onCancel: {
                         router.isQRScannerPresented = false

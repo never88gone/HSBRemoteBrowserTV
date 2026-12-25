@@ -348,7 +348,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             let candidateIP = txtDict["ip"] ?? txtDict["host"]
             let portStr = txtDict["port"] ?? "56789"
             let port = UInt16(portStr) ?? 56789
-            let model = txtDict["model"] ?? "Android TV"
+            let model = txtDict["model"] ?? (txtDict["deviceType"] == "android_tv" ? "Android TV" : "TV")
+            let txtDeviceId = txtDict["id"]?.trimmingCharacters(in: .whitespacesAndNewlines)
             
             probeAndRegisterNWDevice(
                 endpoint: result.endpoint,
@@ -356,7 +357,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                 cleanName: cleanName,
                 candidateIP: candidateIP,
                 port: port,
-                modelName: model
+                modelName: model,
+                preferredId: (txtDeviceId?.isEmpty == false) ? txtDeviceId : nil
             )
         }
     }
@@ -367,7 +369,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         cleanName: String,
         candidateIP: String?,
         port: UInt16,
-        modelName: String
+        modelName: String,
+        preferredId: String? = nil
     ) {
         let probe = NWConnection(to: endpoint, using: .tcp)
         let queue = DispatchQueue(label: "com.tanghulu.nwprobe.\(cleanName)", qos: .userInitiated)
@@ -408,7 +411,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                 androidRemotePort: nil,
                 modelName: modelName,
                 serviceKey: serviceKey,
-                preferredRawEndpoint: bonjourEndpoint
+                preferredRawEndpoint: bonjourEndpoint,
+                preferredId: preferredId
             )
             
             NSLog("[NWBrowser_THL] Successfully discovered & probed Android TV: %@ at %@:%d", cleanName, validHost, port)
@@ -681,7 +685,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         // 分支 1：如果是 糖葫芦大屏 (_thltv)
         if isThlTV {
             let port = service.port > 0 ? UInt16(service.port) : 56789
-            let model = props["model"] ?? "Android TV"
+            let model = props["model"] ?? (props["deviceType"] == "android_tv" ? "Android TV" : "TV")
+            let txtDeviceId = props["id"]?.trimmingCharacters(in: .whitespacesAndNewlines)
             
             // 真实物理探活：只有端口 56789 真实处于监听并可握手状态的大屏，才允许展示给用户，杜绝假设备与幽灵设备
             Self.probeTCPConnection(host: host, port: port, timeout: 0.8) { [weak self] isReachable in
@@ -689,7 +694,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                 guard isReachable else {
                     NSLog("[BONJOUR_TRACE] Filtered out unreachable TV: %@ at %@:%d", cleanName, host, port)
                     self.discoveryLock.lock()
-                    let removed = self.deviceMap.removeValue(forKey: cleanName) != nil
+                    let removed = self.deviceMap.removeValue(forKey: (txtDeviceId?.isEmpty == false) ? txtDeviceId! : cleanName) != nil
                     self.discoveryLock.unlock()
                     if removed {
                         self.notifyChange()
@@ -703,7 +708,8 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
                     browserPort: port,
                     androidRemotePort: nil,
                     modelName: model,
-                    serviceKey: serviceKey
+                    serviceKey: serviceKey,
+                    preferredId: (txtDeviceId?.isEmpty == false) ? txtDeviceId : nil
                 )
             }
             return
@@ -900,19 +906,30 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         androidRemotePort: UInt16?,
         modelName: String,
         serviceKey: String? = nil,
-        preferredRawEndpoint: nw_endpoint_t? = nil
+        preferredRawEndpoint: nw_endpoint_t? = nil,
+        preferredId: String? = nil
     ) {
         discoveryLock.lock()
         let existingPair = deviceMap.first { key, dev in
-            !dev.isMacDevice && !dev.isNativeAppleTV && !dev.isDesktopHost && (dev.host == host || key == cleanName)
+            guard !dev.isMacDevice && !dev.isNativeAppleTV && !dev.isDesktopHost else { return false }
+            if let pid = preferredId, !pid.isEmpty, dev.id == pid { return true }
+            if !host.isEmpty && dev.host == host { return true }
+            // 仅当未提供不同 IP 时才按名称回退匹配，避免两台不同 IP 的 "糖葫芦TV" 被误合并
+            return host.isEmpty && key == cleanName
         }
         
         var finalName = cleanName
+        var finalId = (preferredId?.isEmpty == false) ? preferredId! : cleanName
         var finalModel = modelName
         var finalBrowserPort = browserPort
         var finalAndroidPort = androidRemotePort
+        var oldKeyToRemove: String? = nil
         
         if let (oldKey, existing) = existingPair {
+            oldKeyToRemove = oldKey
+            if (preferredId == nil || preferredId?.isEmpty == true) && !existing.id.isEmpty {
+                finalId = existing.id
+            }
             if existing.isBrowserApp && finalBrowserPort == nil {
                 finalBrowserPort = existing.port > 0 ? existing.port : HSBRemoteConstants.screenDefaultPort
             }
@@ -928,11 +945,13 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             if let existingModel = existing.modelName, !existingModel.isEmpty, existingModel != "Android TV" {
                 finalModel = existingModel
             }
-            if oldKey != finalName {
-                deviceMap.removeValue(forKey: oldKey)
-                for (sk, entry) in serviceDeviceRegistry where entry.deviceKey == oldKey {
-                    serviceDeviceRegistry[sk] = (deviceKey: finalName, kind: entry.kind)
-                }
+        }
+        
+        let targetKey = (preferredId?.isEmpty == false) ? preferredId! : finalId
+        if let oldKey = oldKeyToRemove, oldKey != targetKey {
+            deviceMap.removeValue(forKey: oldKey)
+            for (sk, entry) in serviceDeviceRegistry where entry.deviceKey == oldKey {
+                serviceDeviceRegistry[sk] = (deviceKey: targetKey, kind: entry.kind)
             }
         }
         
@@ -942,7 +961,7 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
         let endpoint = preferredRawEndpoint ?? nw_endpoint_create_host(host, "\(primaryPort)")
         
         let merged = HSBDiscoveredAppleTV(
-            id: finalName,
+            id: finalId,
             name: finalName,
             host: host,
             port: primaryPort,
@@ -953,10 +972,10 @@ private let log = Logger(subsystem: "com.never88gone.thlbrowserios", category: "
             androidRemotePort: finalAndroidPort ?? 0,
             rawEndpoint: endpoint
         )
-        deviceMap[finalName] = merged
+        deviceMap[targetKey] = merged
         if let sk = serviceKey {
             let kind: ServiceKind = (androidRemotePort != nil) ? .androidRemote : .thlTV
-            serviceDeviceRegistry[sk] = (deviceKey: finalName, kind: kind)
+            serviceDeviceRegistry[sk] = (deviceKey: targetKey, kind: kind)
         }
         discoveryLock.unlock()
         notifyChange()

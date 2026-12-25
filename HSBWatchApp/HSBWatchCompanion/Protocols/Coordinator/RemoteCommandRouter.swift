@@ -420,6 +420,20 @@ public final class RemoteCommandRouter {
         }
     }
     
+    private func jsonStringLiteral(_ text: String) -> String {
+        if let data = try? JSONSerialization.data(withJSONObject: [text], options: []),
+           let arrStr = String(data: data, encoding: .utf8),
+           arrStr.count >= 2 {
+            return String(arrStr.dropFirst().dropLast())
+        }
+        let escaped = text
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+        return "\"\(escaped)\""
+    }
+    
     // MARK: - Text Input
     public func sendTextInput(text: String, isAtomicReplace: Bool = false) {
         if isCurrentTargetDesktopHost {
@@ -431,12 +445,12 @@ public final class RemoteCommandRouter {
             androidClient.sendText(text)
             return
         }
+        let literal = jsonStringLiteral(text)
         if isAtomicReplace {
-            let script = "if (document.activeElement && 'value' in document.activeElement) { document.activeElement.value = '\(text)'; document.activeElement.dispatchEvent(new Event('input', {bubbles:true})); }"
+            let script = "if (document.activeElement && 'value' in document.activeElement) { document.activeElement.value = \(literal); document.activeElement.dispatchEvent(new Event('input', {bubbles:true})); }"
             coordinator.executeJavaScript(script, completion: nil)
         } else {
-            let escaped = text.replacingOccurrences(of: "'", with: "\\'")
-            let script = "if (document.activeElement) { document.execCommand('insertText', false, '\(escaped)'); }"
+            let script = "if (document.activeElement) { document.execCommand('insertText', false, \(literal)); }"
             coordinator.executeJavaScript(script, completion: nil)
         }
     }
@@ -586,10 +600,14 @@ public final class RemoteCommandRouter {
         
         switch key {
         case .home:
-            if nativeClient.isConnected || currentMode != .screenOnly {
-                if nativeClient.isConnected {
-                    setTouchpadSystemOverride(true)
+            if nativeClient.isConnected {
+                setTouchpadSystemOverride(true)
+                nativeClient.sendSystemKey(.home, action: action)
+            } else if isAnyScreenConnected && currentMode == .screenOnly {
+                if action == .tap {
+                    screenClient.send(command: .pageAction(action: .home))
                 }
+            } else if currentMode != .screenOnly {
                 nativeClient.sendSystemKey(.home, action: action)
             } else {
                 screenClient.send(command: .pageAction(action: .home))
@@ -597,25 +615,27 @@ public final class RemoteCommandRouter {
         case .menu:
             if isTouchpadSystemOverride && nativeClient.isConnected {
                 nativeClient.sendSystemKey(.menu, action: action)
-            } else if currentMode == .screenOnly {
-                screenClient.send(command: .button(action: "menu"))
+            } else if currentMode == .screenOnly || (isAnyScreenConnected && !nativeClient.isConnected) {
+                if action == .tap {
+                    screenClient.send(command: .button(action: "menu"))
+                }
             } else {
                 nativeClient.sendSystemKey(.menu, action: action)
             }
         case .volumeUp:
-            if currentMode == .nativeOnly {
+            if currentMode == .nativeOnly || (nativeClient.isConnected && !isAnyScreenConnected) {
                 nativeClient.sendSystemKey(.volumeUp, action: action)
             } else {
                 screenClient.send(command: .volume(action: "volume_up", value: nil))
             }
         case .volumeDown:
-            if currentMode == .nativeOnly {
+            if currentMode == .nativeOnly || (nativeClient.isConnected && !isAnyScreenConnected) {
                 nativeClient.sendSystemKey(.volumeDown, action: action)
             } else {
                 screenClient.send(command: .volume(action: "volume_down", value: nil))
             }
         case .mute:
-            if currentMode == .nativeOnly {
+            if currentMode == .nativeOnly || (nativeClient.isConnected && !isAnyScreenConnected) {
                 nativeClient.sendMRPMuteToggle()
             } else {
                 screenClient.send(command: .volume(action: "toggle_mute", value: nil))
@@ -623,21 +643,43 @@ public final class RemoteCommandRouter {
         case .power:
             nativeClient.sendSystemKey(.power, action: action)
         case .playPause:
-            if currentMode == .screenOnly {
-                screenClient.send(command: .media(action: .play, value: nil))
+            if currentMode == .screenOnly || (isAnyScreenConnected && !nativeClient.isConnected) {
+                if action == .tap {
+                    screenClient.send(command: .media(action: .play, value: nil))
+                }
             } else {
                 nativeClient.sendSystemKey(.playPause, action: action)
             }
         case .up:
-            nativeClient.sendSystemKey(.up, action: action)
+            if isAnyScreenConnected && !nativeClient.isConnected {
+                if action == .tap { screenClient.send(command: .button(action: "up")) }
+            } else {
+                nativeClient.sendSystemKey(.up, action: action)
+            }
         case .down:
-            nativeClient.sendSystemKey(.down, action: action)
+            if isAnyScreenConnected && !nativeClient.isConnected {
+                if action == .tap { screenClient.send(command: .button(action: "down")) }
+            } else {
+                nativeClient.sendSystemKey(.down, action: action)
+            }
         case .left:
-            nativeClient.sendSystemKey(.left, action: action)
+            if isAnyScreenConnected && !nativeClient.isConnected {
+                if action == .tap { screenClient.send(command: .button(action: "left")) }
+            } else {
+                nativeClient.sendSystemKey(.left, action: action)
+            }
         case .right:
-            nativeClient.sendSystemKey(.right, action: action)
+            if isAnyScreenConnected && !nativeClient.isConnected {
+                if action == .tap { screenClient.send(command: .button(action: "right")) }
+            } else {
+                nativeClient.sendSystemKey(.right, action: action)
+            }
         case .select:
-            nativeClient.sendSystemKey(.select, action: action)
+            if isAnyScreenConnected && !nativeClient.isConnected {
+                if action == .tap { screenClient.send(command: .button(action: "select")) }
+            } else {
+                nativeClient.sendSystemKey(.select, action: action)
+            }
         }
     }
     

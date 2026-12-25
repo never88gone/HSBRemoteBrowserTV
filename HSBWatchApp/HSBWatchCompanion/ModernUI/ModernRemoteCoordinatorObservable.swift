@@ -146,6 +146,13 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
             if !legacyMgr.isConnected && !legacyMgr.isReconnecting {
                 let records = HSBTVOSConnectionManager.pairedTVRecords()
                 if !records.isEmpty {
+                    let matchedRecord = records.reversed().first(where: { rec in
+                        let recTVID = rec["tvID"] ?? ""
+                        let recName = rec["name"] ?? ""
+                        if !recTVID.isEmpty && recTVID == device.id { return true }
+                        return !recName.isEmpty && recName.caseInsensitiveCompare(device.name) == .orderedSame
+                    })
+                    guard let matched = matchedRecord else { return }
                     let targetName = self.coordinator.currentTargetDeviceName
                     if !targetName.isEmpty &&
                        targetName.caseInsensitiveCompare(device.name) != .orderedSame &&
@@ -154,7 +161,7 @@ final class CoordinatorObservable: ObservableObject, DualModeRemoteCoordinatorDe
                     }
                     if case .service(let name, let type, let domain, _) = device.endpoint {
                         let cEndpoint = nw_endpoint_create_bonjour_service(name, type, domain)
-                        legacyMgr.connect(to: cEndpoint, deviceName: device.name)
+                        legacyMgr.connect(to: cEndpoint, deviceName: device.name, tvID: matched["tvID"])
                     }
                 }
             }

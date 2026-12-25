@@ -71,17 +71,17 @@ public struct ConnectionGuideModalView: View {
                     GuideStepRow(
                         stepNumber: 1,
                         title: "打开电视端【糖葫芦浏览器】",
-                        detail: "使用电视遥控器在 Apple TV 桌面打开应用，进入主界面。"
+                        detail: "使用电视遥控器在 Apple TV 或 Android TV 打开应用，进入主界面。"
                     )
                     GuideStepRow(
                         stepNumber: 2,
-                        title: "调出屏幕右上角配对二维码",
-                        detail: "点击电视首页右上角的【📱 手机遥控配对】按钮呈现专属二维码。"
+                        title: "调出配对二维码",
+                        detail: "在首页左侧边栏或设置页中打开【糖葫芦遥控器】配对二维码。"
                     )
                     GuideStepRow(
                         stepNumber: 3,
                         title: "手机对准扫码秒连",
-                        detail: "点击下方【扫描电视二维码】，对准大屏即可极速建立网页光标控制通道。"
+                        detail: "点击下方【扫描电视二维码】，对准大屏即可建立加密网页光标控制通道。"
                     )
                 } else {
                     GuideStepRow(

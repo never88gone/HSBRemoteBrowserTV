@@ -11,7 +11,9 @@
 + (nw_parameters_t)createParametersWithKey:(nullable NSData *)key identity:(nullable NSString *)identity {
     nw_parameters_t parameters = nw_parameters_create_secure_tcp(^(nw_protocol_options_t tlsOptions) {
         sec_protocol_options_t securityOptions = nw_tls_copy_sec_protocol_options(tlsOptions);
+        // 显式锁定 TLS 1.2，兼容 tvOS 与 Android TV (BouncyCastle PSKTlsServer) 双方 TLS-PSK 握手
         sec_protocol_options_set_min_tls_protocol_version(securityOptions, tls_protocol_version_TLSv12);
+        sec_protocol_options_set_max_tls_protocol_version(securityOptions, tls_protocol_version_TLSv12);
         if (key.length == 32 && identity.length > 0) {
             sec_protocol_options_add_pre_shared_key(securityOptions,
                 [HSBTVOSKeychainStore createDispatchData:key],

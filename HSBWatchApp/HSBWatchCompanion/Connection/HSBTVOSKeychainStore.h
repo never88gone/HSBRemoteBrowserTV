@@ -21,6 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (dispatch_data_t)createDispatchData:(NSData *)data;
 
 + (nullable NSDictionary<NSString *, NSString *> *)findRecordMatchingHost:(nullable NSString *)host deviceName:(nullable NSString *)deviceName;
++ (nullable NSDictionary<NSString *, NSString *> *)findRecordMatchingTVID:(nullable NSString *)tvID host:(nullable NSString *)host deviceName:(nullable NSString *)deviceName;
 
 @end
 

@@ -107,25 +107,39 @@ static NSString * const HSBRemoteDeviceIDDefaultsKey = @"HSBRemote.DeviceIdentit
 }
 
 + (nullable NSDictionary<NSString *, NSString *> *)findRecordMatchingHost:(nullable NSString *)host deviceName:(nullable NSString *)deviceName {
+    return [self findRecordMatchingTVID:nil host:host deviceName:deviceName];
+}
+
++ (nullable NSDictionary<NSString *, NSString *> *)findRecordMatchingTVID:(nullable NSString *)tvID host:(nullable NSString *)host deviceName:(nullable NSString *)deviceName {
     NSArray *records = [self pairedTVRecords];
+    // 1. 最强匹配：按唯一 tvID 精确匹配，杜绝多台同名 "糖葫芦TV"（tvOS / Android TV 混存）串用凭证
+    if (tvID.length > 0) {
+        for (NSDictionary *candidate in [records reverseObjectEnumerator]) {
+            if ([candidate[@"tvID"] isEqualToString:tvID]) {
+                return candidate;
+            }
+        }
+        return nil;
+    }
+    // 2. 次强匹配：按明确 IP/host 精确匹配，不因同名兜底错拿另一台设备的凭证
     if (host.length > 0) {
         for (NSDictionary *candidate in [records reverseObjectEnumerator]) {
             if ([candidate[@"host"] isEqualToString:host]) {
                 return candidate;
             }
         }
+        return nil;
     }
+    // 3. 仅当无 tvID 且无 host 时，按设备名兜底（如未解析出 IP 的 Bonjour 服务）
     if (deviceName.length > 0) {
         for (NSDictionary *candidate in [records reverseObjectEnumerator]) {
             if ([candidate[@"name"] isEqualToString:deviceName]) {
                 return candidate;
             }
         }
+        return nil;
     }
-    if (host.length == 0 && deviceName.length == 0) {
-        return records.count > 0 ? records.lastObject : nil;
-    }
-    return nil;
+    return records.count > 0 ? records.lastObject : nil;
 }
 
 @end

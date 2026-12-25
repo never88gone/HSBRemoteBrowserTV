@@ -318,29 +318,41 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
             if !currentTargetHost.isEmpty && !isMatchingLegacyScreenTarget(name: currentTargetDeviceName, host: currentTargetHost) {
                 return
             }
+            let connectedPlatform = ((note.userInfo?["platform"] as? String) ?? legacyMgr.connectedPlatform ?? "").lowercased()
+            let isAndroidScreen = connectedPlatform == "android" || connectedPlatform == "android_tv"
+            if isAndroidScreen {
+                self.isCurrentTargetAndroidTV = true
+                if !androidClient.isConnected {
+                    self.isCurrentTargetNativeAndroidTV = false
+                }
+            }
             if isAnyNativeConnected {
                 self.currentMode = .dual
-            } else if isCurrentTargetAndroidTV && !isCurrentTargetNativeAndroidTV {
+            } else if self.isCurrentTargetAndroidTV && !self.isCurrentTargetNativeAndroidTV {
+                self.currentMode = .screenOnly
+            } else if isAndroidScreen {
                 self.currentMode = .screenOnly
             } else {
                 self.currentMode = .dual
             }
             self.stateMachine.handle(event: .socketConnected(deviceName: deviceName, mode: self.currentMode))
             
-            // 自动并发连接/唤醒 Native 系统通道（实现一键双模聚合，按设备系统精准区分 Apple TV 与 Android TV）
+            // 自动并发连接/唤醒 Native 系统通道（严格区分平台：Android TV 浏览器不误敲 Apple TV 49152 端口）
             if !self.isAnyNativeConnected {
-                var host = currentTargetHost.isEmpty ? "apple-tv.local" : currentTargetHost
+                var host = currentTargetHost.isEmpty ? "" : currentTargetHost
                 if let ep = legacyMgr.currentEndpoint {
                     if nw_endpoint_get_type(ep) == nw_endpoint_type_host {
                         host = String(cString: nw_endpoint_get_hostname(ep))
-                    } else if nw_endpoint_get_type(ep) == nw_endpoint_type_bonjour_service {
+                    } else if nw_endpoint_get_type(ep) == nw_endpoint_type_bonjour_service && host.isEmpty {
                         host = "\(String(cString: nw_endpoint_get_bonjour_service_name(ep))).local"
                     }
                 }
-                if isCurrentTargetNativeAndroidTV {
-                    self.connectToAndroidNative(host: host, deviceName: deviceName)
-                } else if !isCurrentTargetAndroidTV {
-                    self.connectToNative(host: host, deviceName: deviceName)
+                if !host.isEmpty {
+                    if self.isCurrentTargetNativeAndroidTV {
+                        self.connectToAndroidNative(host: host, deviceName: deviceName)
+                    } else if !self.isCurrentTargetAndroidTV && !isAndroidScreen {
+                        self.connectToNative(host: host, deviceName: deviceName)
+                    }
                 }
             }
         } else {
@@ -473,18 +485,29 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
         let items = comps?.queryItems ?? []
         let scannedHost = items.first(where: { $0.name == "host" })?.value ?? ""
         let scannedName = items.first(where: { $0.name == "name" })?.value ?? ""
+        let scannedPlatform = (items.first(where: { $0.name == "platform" })?.value ?? "").lowercased()
+        let matchedDiscovered = HSBAppleTVDiscovery.shared.discoveredDevices.first(where: {
+            !$0.isDesktopHost && !$0.isMacDevice && !scannedHost.isEmpty && $0.host == scannedHost
+        })
+        let isScannedAndroidTV = scannedPlatform == "android"
+            || scannedPlatform == "android_tv"
+            || (matchedDiscovered?.isAndroidTV == true)
+            || scannedName.lowercased().contains("android")
+        let isScannedNativeAndroidTV = isScannedAndroidTV && (matchedDiscovered?.isNativeAndroidTV == true)
+        
         disconnectStaleChannels(
             disconnectDesktop: true,
-            disconnectAppleNative: !scannedHost.isEmpty && nativeClient.currentHost != scannedHost,
-            disconnectAndroidNative: !scannedHost.isEmpty && androidClient.currentHost != scannedHost,
+            disconnectAppleNative: isScannedAndroidTV || (!scannedHost.isEmpty && nativeClient.currentHost != scannedHost),
+            disconnectAndroidNative: !isScannedAndroidTV || (!scannedHost.isEmpty && androidClient.currentHost != scannedHost),
             disconnectScreen: true,
             nextTargetName: scannedName,
             nextTargetHost: scannedHost
         )
         self.isCurrentTargetDesktopHost = false
         self.isCurrentTargetMac = false
-        self.isCurrentTargetAndroidTV = false
-        self.isCurrentTargetNativeAndroidTV = false
+        self.isCurrentTargetAndroidTV = isScannedAndroidTV
+        self.isCurrentTargetNativeAndroidTV = isScannedNativeAndroidTV
+        self.currentMode = isScannedAndroidTV ? (isScannedNativeAndroidTV ? .dual : .screenOnly) : .dual
         if !scannedHost.isEmpty {
             self.currentTargetHost = scannedHost
         }
@@ -693,7 +716,7 @@ public final class DualModeRemoteCoordinator: NSObject, DualModeRemoteCoordinato
     }
     
     public func sendMediaControl(_ action: MediaAction, value: Double? = nil) {
-        if androidClient.isConnected && !screenClient.isConnected {
+        if androidClient.isConnected && !isActiveTargetScreenConnected {
             androidClient.sendMediaAction(action, value: value)
             return
         }

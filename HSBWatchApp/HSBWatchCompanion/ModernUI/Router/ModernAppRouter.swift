@@ -196,6 +196,18 @@ public final class HSBAppRouter: ObservableObject {
         
         if host == "pair" || host == "desktop" {
             DualModeRemoteCoordinator.shared.handleScannedPairingURL(url)
+            if host == "pair" {
+                if path.last != .remote {
+                    push(.remote)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    NotificationCenter.default.post(
+                        name: Notification.Name("HSBSwitchRemoteTabNotification"),
+                        object: nil,
+                        userInfo: ["tab": 1]
+                    )
+                }
+            }
             return
         }
         
