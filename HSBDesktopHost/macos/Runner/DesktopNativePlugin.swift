@@ -6,6 +6,9 @@ import Darwin
 import FlutterMacOS
 import IOKit.graphics
 import IOKit.ps
+#if canImport(ScreenCaptureKit)
+import ScreenCaptureKit
+#endif
 import ServiceManagement
 
 final class DesktopNativePlugin: NSObject {
@@ -30,7 +33,11 @@ final class DesktopNativePlugin: NSObject {
     private var statusItem: NSStatusItem?
     private var trayMenu: NSMenu?
     private var statusMenuItem: NSMenuItem?
+    private var endpointMenuItem: NSMenuItem?
+    private var pinMenuItem: NSMenuItem?
+    private var securityMenuItem: NSMenuItem?
     private var privacyMenuItem: NSMenuItem?
+    private var currentPinForTray: String = ""
 
     private override init() {
         super.init()
@@ -47,6 +54,7 @@ final class DesktopNativePlugin: NSObject {
         }
         self.channel = ch
         setupStatusBarTray()
+        registerInSystemPermissionsIfNeededOnce()
     }
 
     // MARK: - MethodChannel Dispatcher
@@ -67,6 +75,10 @@ final class DesktopNativePlugin: NSObject {
 
         case "requestScreenRecordingPermission":
             requestScreenRecordingPermission()
+            result(true)
+
+        case "revealAppInFinder":
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
             result(true)
 
         case "openFirewallSettings":
@@ -187,8 +199,24 @@ final class DesktopNativePlugin: NSObject {
             let count = args["connectedCount"] as? Int ?? 0
             let monitoring = args["monitoring"] as? Bool ?? false
             let paused = args["privacyPaused"] as? Bool ?? false
-            updateTrayStatus(connectedCount: count, monitoring: monitoring, privacyPaused: paused)
+            let permMissing = args["permissionsMissing"] as? Bool ?? false
+            let ip = args["ip"] as? String ?? "127.0.0.1"
+            let port = args["port"] as? Int ?? 56890
+            let pin = args["pin"] as? String ?? ""
+            updateTrayStatus(
+                connectedCount: count,
+                monitoring: monitoring,
+                privacyPaused: paused,
+                permissionsMissing: permMissing,
+                ip: ip,
+                port: port,
+                pin: pin
+            )
             result(nil)
+
+        case "restartApp":
+            restartApp()
+            result(true)
 
         case "showMainWindow":
             showMainWindow()
@@ -212,10 +240,13 @@ final class DesktopNativePlugin: NSObject {
         let arch = "x64"
         #endif
         let name = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+        let bundleUrl = Bundle.main.bundleURL
         return [
             "os": "macos",
             "arch": arch,
             "hostName": name,
+            "bundleName": bundleUrl.lastPathComponent,
+            "bundlePath": bundleUrl.path,
         ]
     }
 
@@ -234,20 +265,53 @@ final class DesktopNativePlugin: NSObject {
         ]
     }
 
+    private func registerInSystemPermissionsIfNeededOnce() {
+        let key = "hsb_tcc_registered_v2_\(Bundle.main.bundleURL.lastPathComponent)"
+        if UserDefaults.standard.string(forKey: key) == Bundle.main.bundleURL.path {
+            return
+        }
+        UserDefaults.standard.set(Bundle.main.bundleURL.path, forKey: key)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            if !AXIsProcessTrusted() {
+                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(opts)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() {
+                self?.triggerScreenCaptureRegistration()
+            }
+        }
+    }
+
+    private func triggerScreenCaptureRegistration() {
+        if #available(macOS 10.15, *) {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        _ = CGDisplayCreateImage(CGMainDisplayID())
+        #if canImport(ScreenCaptureKit)
+        if #available(macOS 12.3, *) {
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { _, _ in }
+        }
+        #endif
+    }
+
     private func requestAccessibilityPermission() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 
     private func requestScreenRecordingPermission() {
-        if #available(macOS 10.15, *) {
-            _ = CGRequestScreenCaptureAccess()
-        }
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
+        triggerScreenCaptureRegistration()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 
@@ -345,16 +409,19 @@ final class DesktopNativePlugin: NSObject {
         if state == "began" {
             dragPoint = currentCursorLocation()
             let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: dragPoint, mouseButton: .left)
+            down?.setIntegerValueField(.mouseEventClickState, value: 1)
             down?.post(tap: .cghidEventTap)
         } else if state == "changed" {
             let base = dragPoint == .zero ? currentCursorLocation() : dragPoint
             let next = clampPointToDisplays(CGPoint(x: base.x + dx, y: base.y + dy))
             dragPoint = next
             let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: next, mouseButton: .left)
+            drag?.setIntegerValueField(.mouseEventClickState, value: 1)
             drag?.post(tap: .cghidEventTap)
         } else {
             let pos = dragPoint == .zero ? currentCursorLocation() : dragPoint
             let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pos, mouseButton: .left)
+            up?.setIntegerValueField(.mouseEventClickState, value: 1)
             up?.post(tap: .cghidEventTap)
             dragPoint = .zero
         }
@@ -890,18 +957,48 @@ final class DesktopNativePlugin: NSObject {
         }
 
         let menu = NSMenu()
-        let statusEntry = NSMenuItem(title: "局域网待命中", action: nil, keyEquivalent: "")
+        let statusEntry = NSMenuItem(title: "状态: 局域网广播待命中", action: nil, keyEquivalent: "")
         statusEntry.isEnabled = false
         menu.addItem(statusEntry)
+
+        let endpointEntry = NSMenuItem(title: "地址: 局域网探测中...", action: nil, keyEquivalent: "")
+        endpointEntry.isEnabled = false
+        menu.addItem(endpointEntry)
+
+        let pinEntry = NSMenuItem(title: "配对码: ------（点击复制）", action: #selector(onTrayCopyPin), keyEquivalent: "")
+        pinEntry.target = self
+        menu.addItem(pinEntry)
+
+        let refreshPinItem = NSMenuItem(title: "刷新 6 位动态配对码", action: #selector(onTrayRefreshPin), keyEquivalent: "")
+        refreshPinItem.target = self
+        menu.addItem(refreshPinItem)
+
         menu.addItem(NSMenuItem.separator())
 
-        let showItem = NSMenuItem(title: "显示主控制面板", action: #selector(onTrayShowWindow), keyEquivalent: "")
-        showItem.target = self
-        menu.addItem(showItem)
+        let homeItem = NSMenuItem(title: "打开主页（扫码与配对码）", action: #selector(onTrayOpenHome), keyEquivalent: "")
+        homeItem.target = self
+        menu.addItem(homeItem)
 
+        let securityItem = NSMenuItem(title: "控制、安全与权限授权...", action: #selector(onTrayOpenSecurity), keyEquivalent: "")
+        securityItem.target = self
+        menu.addItem(securityItem)
+
+        let aiItem = NSMenuItem(title: "AI 大模型同步设置...", action: #selector(onTrayOpenAi), keyEquivalent: "")
+        aiItem.target = self
+        menu.addItem(aiItem)
+
+        let devicesItem = NSMenuItem(title: "实时遥测与设备日志...", action: #selector(onTrayOpenDevices), keyEquivalent: "")
+        devicesItem.target = self
+        menu.addItem(devicesItem)
+
+        menu.addItem(NSMenuItem.separator())
         let privacyItem = NSMenuItem(title: "开启隐私暂停", action: #selector(onTrayTogglePrivacy), keyEquivalent: "")
         privacyItem.target = self
         menu.addItem(privacyItem)
+
+        let hideItem = NSMenuItem(title: "隐藏主窗口到状态栏", action: #selector(onTrayHideWindow), keyEquivalent: "")
+        hideItem.target = self
+        menu.addItem(hideItem)
 
         menu.addItem(NSMenuItem.separator())
         let quitItem = NSMenuItem(title: "退出糖葫芦遥控器", action: #selector(onTrayQuit), keyEquivalent: "q")
@@ -912,12 +1009,27 @@ final class DesktopNativePlugin: NSObject {
         self.statusItem = item
         self.trayMenu = menu
         self.statusMenuItem = statusEntry
+        self.endpointMenuItem = endpointEntry
+        self.pinMenuItem = pinEntry
+        self.securityMenuItem = securityItem
         self.privacyMenuItem = privacyItem
     }
 
-    private func updateTrayStatus(connectedCount: Int, monitoring: Bool, privacyPaused: Bool) {
+    private func updateTrayStatus(
+        connectedCount: Int,
+        monitoring: Bool,
+        privacyPaused: Bool,
+        permissionsMissing: Bool,
+        ip: String,
+        port: Int,
+        pin: String
+    ) {
         if let btn = statusItem?.button {
-            let symbol = monitoring ? "eye.fill" : (privacyPaused ? "pause.circle.fill" : "desktopcomputer")
+            let symbol = monitoring
+                ? "eye.fill"
+                : (privacyPaused
+                    ? "pause.circle.fill"
+                    : (connectedCount > 0 ? "antenna.radiowaves.left.and.right" : "desktopcomputer"))
             if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "糖葫芦遥控器") {
                 img.isTemplate = true
                 btn.image = img
@@ -932,21 +1044,76 @@ final class DesktopNativePlugin: NSObject {
         } else {
             statusMenuItem?.title = "状态: 局域网广播待命中"
         }
+        endpointMenuItem?.title = "地址: \(ip):\(port)"
+        currentPinForTray = pin
+        let spacedPin = pin.isEmpty ? "------" : pin.map { String($0) }.joined(separator: " ")
+        pinMenuItem?.title = "配对码: \(spacedPin)（点击复制）"
+        securityMenuItem?.title = permissionsMissing ? "控制、安全与权限授权 [需授权]..." : "控制、安全与权限授权..."
         privacyMenuItem?.title = privacyPaused ? "恢复远程控制" : "开启隐私暂停"
     }
 
-    @objc private func onTrayShowWindow() {
+    @objc private func onTrayCopyPin() {
+        guard !currentPinForTray.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(currentPinForTray, forType: .string)
+    }
+
+    @objc private func onTrayRefreshPin() {
+        channel?.invokeMethod("onTrayAction", arguments: ["action": "refresh_pin"])
+    }
+
+    @objc private func onTrayOpenHome() {
         showMainWindow()
-        channel?.invokeMethod("onTrayAction", arguments: ["action": "show_window"])
+        channel?.invokeMethod("onTrayAction", arguments: ["action": "open_home"])
+    }
+
+    @objc private func onTrayOpenSecurity() {
+        showMainWindow()
+        channel?.invokeMethod("onTrayAction", arguments: ["action": "open_security"])
+    }
+
+    @objc private func onTrayOpenAi() {
+        showMainWindow()
+        channel?.invokeMethod("onTrayAction", arguments: ["action": "open_ai"])
+    }
+
+    @objc private func onTrayOpenDevices() {
+        showMainWindow()
+        channel?.invokeMethod("onTrayAction", arguments: ["action": "open_devices"])
     }
 
     @objc private func onTrayTogglePrivacy() {
         channel?.invokeMethod("onTrayAction", arguments: ["action": "toggle_privacy"])
     }
 
+    @objc private func onTrayHideWindow() {
+        hideToTray()
+    }
+
     @objc private func onTrayQuit() {
+        stopBonjour()
         channel?.invokeMethod("onTrayAction", arguments: ["action": "quit"])
-        NSApp.terminate(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            NSApp.terminate(nil)
+        }
+    }
+
+    func cleanupBeforeTerminate() {
+        stopBonjour()
+    }
+
+    private func restartApp() {
+        stopBonjour()
+        let bundleUrl = Bundle.main.bundleURL
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            let task = Process()
+            task.launchPath = "/usr/bin/open"
+            task.arguments = ["-n", bundleUrl.path]
+            try? task.run()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     func showMainWindow() {

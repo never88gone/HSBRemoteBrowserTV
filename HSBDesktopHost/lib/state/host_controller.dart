@@ -9,8 +9,15 @@ import '../security/tls_identity_manager.dart';
 import '../server/desktop_host_server.dart';
 import '../storage/host_storage.dart';
 
+enum HostNavTarget {
+  home,
+  security,
+  aiModel,
+  devicesAndLogs,
+}
+
 class HostController extends ChangeNotifier {
-  final DesktopNativeBridge nativeBridge = DesktopNativeBridge();
+  final DesktopNativeBridge nativeBridge;
   final HostStorage storage = HostStorage();
 
   TlsIdentityBundle? _tlsIdentity;
@@ -20,11 +27,18 @@ class HostController extends ChangeNotifier {
   bool isServerRunning = false;
   String? startupError;
 
+  HostNavTarget requestedNavTarget = HostNavTarget.home;
+  int navRequestVersion = 0;
+
   String osName = Platform.isMacOS ? 'macos' : (Platform.isWindows ? 'windows' : 'desktop');
   String archName = 'arm64';
   String hostName = Platform.localHostname;
+  String appBundleName = Platform.isMacOS ? '糖葫芦遥控器.app' : '';
+  String appBundlePath = '';
   List<String> localIPs = [];
+  String? _selectedPrimaryIp;
   String pairingPin = HostStorage.generateSixDigitPin();
+  bool requestedScreenRecordingRestartHint = false;
 
   SystemPermissionStatus systemPermissions = const SystemPermissionStatus();
   Map<String, dynamic> latestTelemetry = const {};
@@ -32,11 +46,37 @@ class HostController extends ChangeNotifier {
 
   Timer? _statusRefreshTimer;
 
-  HostController() {
-    nativeBridge.onTrayAction = _handleTrayAction;
+  HostController({DesktopNativeBridge? nativeBridge})
+      : nativeBridge = nativeBridge ?? DesktopNativeBridge() {
+    this.nativeBridge.onTrayAction = handleTrayAction;
   }
 
-  String get primaryIP => localIPs.isNotEmpty ? localIPs.first : '127.0.0.1';
+  String get primaryIP {
+    final selected = _selectedPrimaryIp;
+    if (selected != null && localIPs.contains(selected)) {
+      return selected;
+    }
+    return localIPs.isNotEmpty ? localIPs.first : '127.0.0.1';
+  }
+
+  /// 对设备/主机名称做隐私脱敏，避免截图或录屏场景暴露真实名称
+  static String maskDeviceName(String raw, {bool enabled = true}) {
+    final clean = raw.trim();
+    if (!enabled || clean.isEmpty) return clean;
+    final runes = clean.runes.toList();
+    if (runes.length <= 2) {
+      return '${String.fromCharCode(runes.first)}*';
+    }
+    if (runes.length <= 5) {
+      return '${String.fromCharCode(runes.first)}***${String.fromCharCode(runes.last)}';
+    }
+    final prefix = String.fromCharCodes(runes.take(2));
+    final suffix = String.fromCharCodes(runes.skip(runes.length - 2));
+    return '$prefix****$suffix';
+  }
+
+  String displayDeviceName(String raw) =>
+      maskDeviceName(raw, enabled: permissions.maskDeviceNames);
   int get controlPort => _server?.controlPort ?? 56890;
   int get streamPort => _server?.streamPort ?? 56891;
   String get certFingerprint => _tlsIdentity?.certSha256Hex ?? '';
@@ -78,6 +118,10 @@ class HostController extends ChangeNotifier {
       if (nativeName.isNotEmpty) {
         hostName = nativeName;
       }
+      final bName = (info['bundleName'] as String? ?? '').trim();
+      if (bName.isNotEmpty) appBundleName = bName;
+      final bPath = (info['bundlePath'] as String? ?? '').trim();
+      if (bPath.isNotEmpty) appBundlePath = bPath;
 
       localIPs = await _discoverLocalIPv4Addresses();
       systemPermissions = await nativeBridge.checkPermissions();
@@ -101,6 +145,7 @@ class HostController extends ChangeNotifier {
           await storage.save();
           // 成功配对后立即轮换下一次 6 位动态配对码，防止重放
           pairingPin = HostStorage.generateSixDigitPin();
+          _syncTray();
           notifyListeners();
         },
         onAuditLog: addAuditLog,
@@ -150,14 +195,51 @@ class HostController extends ChangeNotifier {
       if (ips.isNotEmpty) {
         localIPs = ips;
       }
+      if (perms.screenRecording) {
+        requestedScreenRecordingRestartHint = false;
+      }
       await _syncTray();
       notifyListeners();
     } catch (_) {}
   }
 
+  Future<void> requestScreenRecordingWithHint() async {
+    requestedScreenRecordingRestartHint = true;
+    await nativeBridge.requestScreenRecordingPermission();
+    notifyListeners();
+  }
+
+  Future<void> restartApplication() async {
+    await disposeHost();
+    await nativeBridge.restartApp();
+  }
+
+  Future<void> selectPrimaryIp(String ip) async {
+    if (!localIPs.contains(ip) || _selectedPrimaryIp == ip) return;
+    _selectedPrimaryIp = ip;
+    await nativeBridge.startBonjour(
+      name: hostName,
+      port: controlPort,
+      txt: {
+        'ver': '1.1',
+        'os': osName,
+        'arch': archName,
+        'hostId': storage.hostId,
+        'name': hostName,
+        'port': '$controlPort',
+        'streamPort': '$streamPort',
+        'fp': certFingerprint.length >= 16 ? certFingerprint.substring(0, 16) : certFingerprint,
+      },
+    );
+    await _syncTray();
+    addAuditLog('network', '已切换广播网卡地址至 $ip');
+    notifyListeners();
+  }
+
   void refreshPin() {
     pairingPin = HostStorage.generateSixDigitPin();
     addAuditLog('pair', '已手动刷新 6 位动态配对码');
+    _syncTray();
     notifyListeners();
   }
 
@@ -245,6 +327,23 @@ class HostController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> clearOfflineTrustedDevices() async {
+    final onlineIds = connectedClients.map((e) => e.clientId).toSet();
+    final before = storage.trustedDevices.length;
+    storage.trustedDevices.removeWhere((d) => !onlineIds.contains(d.clientId));
+    final removed = before - storage.trustedDevices.length;
+    if (removed > 0) {
+      await storage.save();
+      addAuditLog('security', '已清理 $removed 台离线历史授权设备');
+      notifyListeners();
+    }
+  }
+
+  void clearAuditLogs() {
+    auditLogs.clear();
+    notifyListeners();
+  }
+
   void addAuditLog(String category, String message, {bool isWarning = false}) {
     auditLogs.insert(
       0,
@@ -268,23 +367,51 @@ class HostController extends ChangeNotifier {
 
   Future<void> _syncTray() async {
     try {
+      final permMissing = Platform.isMacOS &&
+          (!systemPermissions.accessibility || !systemPermissions.screenRecording);
       await nativeBridge.updateTrayStatus(
         connectedCount: connectedClients.length,
         monitoring: isAnyClientMonitoring,
         privacyPaused: permissions.privacyPaused,
         hostName: hostName,
         ip: primaryIP,
+        port: controlPort,
+        pin: pairingPin,
+        permissionsMissing: permMissing,
       );
     } catch (_) {}
   }
 
-  Future<void> _handleTrayAction(String action) async {
+  void requestNavigation(HostNavTarget target) {
+    requestedNavTarget = target;
+    navRequestVersion++;
+    notifyListeners();
+  }
+
+  Future<void> handleTrayAction(String action) async {
     switch (action) {
       case 'toggle_privacy':
         await updatePermissions(permissions.copyWith(privacyPaused: !permissions.privacyPaused));
         break;
+      case 'refresh_pin':
+        refreshPin();
+        break;
       case 'show_window':
+      case 'open_home':
         await nativeBridge.showMainWindow();
+        requestNavigation(HostNavTarget.home);
+        break;
+      case 'open_security':
+        await nativeBridge.showMainWindow();
+        requestNavigation(HostNavTarget.security);
+        break;
+      case 'open_ai':
+        await nativeBridge.showMainWindow();
+        requestNavigation(HostNavTarget.aiModel);
+        break;
+      case 'open_devices':
+        await nativeBridge.showMainWindow();
+        requestNavigation(HostNavTarget.devicesAndLogs);
         break;
       case 'quit':
         await disposeHost();

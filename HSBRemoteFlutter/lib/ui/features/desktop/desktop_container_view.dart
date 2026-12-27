@@ -7,6 +7,7 @@ import '../../../app/app_locale.dart';
 import '../../../data/protocols/desktop/desktop_host_client.dart';
 import '../../../data/services/platform_bridge.dart';
 import '../../../domain/models/desktop_models.dart';
+import '../../../domain/models/remote_constants.dart';
 import '../../core/duo_theme.dart';
 import '../llm/ai_chat_page.dart';
 import '../remote/widgets/modern_dpad_view.dart';
@@ -31,6 +32,7 @@ class DesktopContainerView extends StatefulWidget {
 class _DesktopContainerViewState extends State<DesktopContainerView> {
   int _tab = 0; // 0=触控, 1=遥控, 2=面板, 3=监控, 4=对话
   bool _directTouchEnabled = false;
+  bool _isTrackpadFullscreen = false;
   double? _volDraft;
   double? _brightDraft;
 
@@ -95,75 +97,82 @@ class _DesktopContainerViewState extends State<DesktopContainerView> {
                 },
               ),
               const SizedBox(width: 10),
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: DuoPalette.cardFill,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isMac
-                            ? CupertinoIcons.device_laptop
-                            : CupertinoIcons.desktopcomputer,
-                        size: 14,
-                        color: DuoPalette.accentRed,
+                    decoration: BoxDecoration(
+                      color: DuoPalette.cardFill,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.08),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              hostName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: dotColor,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  statusStr,
-                                  style: TextStyle(
-                                    color: dotColor,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isMac
+                              ? CupertinoIcons.device_laptop
+                              : CupertinoIcons.desktopcomputer,
+                          size: 14,
+                          color: DuoPalette.accentRed,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                hostName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: dotColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      statusStr,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: dotColor,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 10),
               TactilePressable(
                 onTap: widget.onToggleKeyboard,
                 child: Container(
@@ -194,28 +203,33 @@ class _DesktopContainerViewState extends State<DesktopContainerView> {
         ),
 
         // 5 段切换器：触控 / 遥控 / 面板 / 监控 / 对话
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: IosSegmentedControl<int>(
-            items: [
-              (0, l10n.desktopTabTouch),
-              (1, l10n.desktopTabKeys),
-              (2, l10n.desktopTabPanel),
-              (3, l10n.desktopTabView),
-              (4, l10n.desktopTabChat),
-            ],
-            selectedValue: _tab,
-            onChanged: (next) {
-              setState(() => _tab = next);
-              if (next == 3 && !client.isMonitoring) {
-                client.startMonitor();
-              } else if (next != 3 && client.isMonitoring) {
-                client.stopMonitor();
-              }
-            },
+        if (!(_tab == 0 && _isTrackpadFullscreen)) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: IosSegmentedControl<int>(
+              items: [
+                (0, l10n.desktopTabTouch),
+                (1, l10n.desktopTabKeys),
+                (2, l10n.desktopTabPanel),
+                (3, l10n.desktopTabView),
+                (4, l10n.desktopTabChat),
+              ],
+              selectedValue: _tab,
+              onChanged: (next) {
+                setState(() {
+                  _tab = next;
+                  if (next != 0) _isTrackpadFullscreen = false;
+                });
+                if (next == 3 && !client.isMonitoring) {
+                  client.startMonitor();
+                } else if (next != 3 && client.isMonitoring) {
+                  client.stopMonitor();
+                }
+              },
+            ),
           ),
-        ),
-        const SizedBox(height: 10),
+          const SizedBox(height: 10),
+        ],
 
         Expanded(
           child: switch (_tab) {
@@ -223,8 +237,54 @@ class _DesktopContainerViewState extends State<DesktopContainerView> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: ModernTouchpadView(
                 hintText: l10n.desktopTrackpadHint,
+                isFullScreen: _isTrackpadFullscreen,
+                onToggleFullScreen: () => setState(
+                  () => _isTrackpadFullscreen = !_isTrackpadFullscreen,
+                ),
+                topActions: [
+                  TouchpadQuickKey(
+                    icon: CupertinoIcons.escape,
+                    label: 'Esc',
+                    onTap: () => client.sendKey('escape'),
+                  ),
+                  TouchpadQuickKey(
+                    icon: Icons.keyboard_tab_rounded,
+                    label: 'Tab',
+                    onTap: () => client.sendKey('tab'),
+                  ),
+                  TouchpadQuickKey(
+                    icon: CupertinoIcons.arrow_uturn_left,
+                    label: '撤销',
+                    onTap: () => client.sendRemoteAction('undo'),
+                  ),
+                  TouchpadQuickKey(
+                    icon: CupertinoIcons.doc_on_doc,
+                    label: '复制',
+                    onTap: () => client.sendRemoteAction('copy'),
+                  ),
+                  TouchpadQuickKey(
+                    icon: CupertinoIcons.doc_on_clipboard,
+                    label: '粘贴',
+                    onTap: () => client.sendRemoteAction('paste'),
+                  ),
+                ],
                 onPan: client.sendCursorMove,
                 onPanEnd: () {},
+                onDragStart: () => client.sendMouseDrag(
+                  state: DragState.began,
+                  dx: 0,
+                  dy: 0,
+                ),
+                onDragUpdate: (dx, dy) => client.sendMouseDrag(
+                  state: DragState.changed,
+                  dx: dx,
+                  dy: dy,
+                ),
+                onDragEnd: () => client.sendMouseDrag(
+                  state: DragState.ended,
+                  dx: 0,
+                  dy: 0,
+                ),
                 onTap: (mode) {
                   if (mode == 2) {
                     client.sendMouseClick(button: 'left', count: 2);
@@ -234,6 +294,9 @@ class _DesktopContainerViewState extends State<DesktopContainerView> {
                     client.sendMouseClick(button: 'left', count: 1);
                   }
                 },
+                onMiddleClick: () =>
+                    client.sendMouseClick(button: 'middle', count: 1),
+                onKeyboard: widget.onToggleKeyboard,
                 onScroll: client.sendMouseScroll,
               ),
             ),
@@ -891,10 +954,26 @@ class _DesktopContainerViewState extends State<DesktopContainerView> {
                   ),
                 ),
                 child: frame != null
-                    ? Image.memory(
-                        frame,
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
+                    ? LayoutBuilder(
+                        builder: (context, constraints) => GestureDetector(
+                          onTapUp: _directTouchEnabled
+                              ? (details) {
+                                  final w = constraints.maxWidth;
+                                  final h = constraints.maxHeight;
+                                  if (w > 0 && h > 0) {
+                                    client.sendMonitorTouch(
+                                      normX: details.localPosition.dx / w,
+                                      normY: details.localPosition.dy / h,
+                                    );
+                                  }
+                                }
+                              : null,
+                          child: Image.memory(
+                            frame,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          ),
+                        ),
                       )
                     : Center(
                         child: Column(

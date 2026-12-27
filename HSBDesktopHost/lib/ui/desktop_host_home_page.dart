@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../models/desktop_models.dart';
@@ -16,19 +17,69 @@ class DesktopHostHomePage extends StatefulWidget {
   State<DesktopHostHomePage> createState() => _DesktopHostHomePageState();
 }
 
-enum _HostSection {
-  overview('总览配对', Icons.qr_code_2_rounded),
-  aiModel('AI 大模型', Icons.auto_awesome_rounded),
-  security('安全权限', Icons.verified_user_rounded),
-  devicesAndLogs('设备日志', Icons.devices_other_rounded);
-
-  final String label;
-  final IconData icon;
-  const _HostSection(this.label, this.icon);
-}
-
 class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
-  _HostSection _activeSection = _HostSection.overview;
+  int _lastNavVersion = 0;
+  HostNavTarget? _activeSubpage;
+  Object? _activeRouteToken;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastNavVersion = widget.controller.navRequestVersion;
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (widget.controller.navRequestVersion != _lastNavVersion) {
+      _lastNavVersion = widget.controller.navRequestVersion;
+      final target = widget.controller.requestedNavTarget;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _navigateToTarget(target);
+      });
+    }
+  }
+
+  Future<void> _navigateToTarget(HostNavTarget target) async {
+    final nav = Navigator.of(context);
+    if (target == HostNavTarget.home) {
+      _activeSubpage = null;
+      _activeRouteToken = null;
+      nav.popUntil((route) => route.isFirst);
+      return;
+    }
+
+    if (_activeSubpage == target) return;
+
+    final token = Object();
+    final hasSubpage = _activeSubpage != null;
+    _activeSubpage = target;
+    _activeRouteToken = token;
+
+    final route = MaterialPageRoute<void>(
+      builder: (_) => _HostSubpageScreen(
+        controller: widget.controller,
+        initialSection: target,
+        onSectionChanged: (next) => _activeSubpage = next,
+      ),
+    );
+
+    if (hasSubpage) {
+      await nav.pushReplacement(route);
+    } else {
+      await nav.push(route);
+    }
+    if (mounted && identical(_activeRouteToken, token)) {
+      _activeSubpage = null;
+      _activeRouteToken = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,44 +87,39 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
       listenable: widget.controller,
       builder: (context, _) {
         final ctrl = widget.controller;
+        final perm = ctrl.systemPermissions;
+        final permMissing =
+            Platform.isMacOS && (!perm.accessibility || !perm.screenRecording);
+
         return Scaffold(
           backgroundColor: DuoTheme.canvasBg,
           body: SafeArea(
             child: Column(
               children: [
-                _buildTopHeader(ctrl),
+                _buildMinimalHeader(ctrl),
                 if (ctrl.isAnyClientMonitoring) _buildActiveMonitorBanner(ctrl),
                 if (ctrl.startupError != null) _buildErrorBanner(ctrl.startupError!),
+                if (permMissing)
+                  _buildPermissionReminderBanner(
+                    onTap: () => _navigateToTarget(HostNavTarget.security),
+                  ),
                 Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final showSidebar = constraints.maxWidth >= 740;
-                      if (showSidebar) {
-                        return Row(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(28, 18, 28, 24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _buildSidebarNav(ctrl),
-                            Expanded(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-                                child: _buildSectionBody(ctrl, constraints.maxWidth - 172),
-                              ),
-                            ),
+                            _buildPairingCard(ctrl),
+                            const SizedBox(height: 16),
+                            _buildCompactSubpageStrip(ctrl),
                           ],
-                        );
-                      }
-                      return Column(
-                        children: [
-                          _buildCompactTabStrip(ctrl),
-                          Expanded(
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                              child: _buildSectionBody(ctrl, constraints.maxWidth),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -84,262 +130,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
     );
   }
 
-  Widget _buildSidebarNav(HostController ctrl) {
-    final perm = ctrl.systemPermissions;
-    final hasPermAlert = Platform.isMacOS && (!perm.accessibility || !perm.screenRecording);
-    final onlineCount = ctrl.connectedClients.length;
-
-    return Container(
-      width: 172,
-      padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
-      decoration: const BoxDecoration(
-        color: DuoTheme.canvasBg,
-        border: Border(right: BorderSide(color: DuoTheme.stroke)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final sec in _HostSection.values) ...[
-            _NavRailItem(
-              section: sec,
-              selected: _activeSection == sec,
-              badgeText: sec == _HostSection.devicesAndLogs && onlineCount > 0 ? '$onlineCount' : null,
-              hasAlertDot: (sec == _HostSection.security && hasPermAlert) ||
-                  (sec == _HostSection.aiModel && ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured),
-              alertDotColor: sec == _HostSection.security ? DuoTheme.warmOrange : DuoTheme.readyGreen,
-              onTap: () => setState(() => _activeSection = sec),
-            ),
-            const SizedBox(height: 6),
-          ],
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: DuoTheme.cardFill,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: DuoTheme.stroke),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured ? 'AI 同步已就绪' : 'AI 同步未配置',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured
-                        ? DuoTheme.readyGreen
-                        : DuoTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '已配对 ${ctrl.trustedDevices.length} 台手机',
-                  style: const TextStyle(fontSize: 10.5, color: DuoTheme.textMuted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactTabStrip(HostController ctrl) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: const BoxDecoration(
-        color: DuoTheme.canvasBg,
-        border: Border(bottom: BorderSide(color: DuoTheme.stroke)),
-      ),
-      child: Row(
-        children: _HostSection.values.map((sec) {
-          final selected = _activeSection == sec;
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => setState(() => _activeSection = sec),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: selected ? DuoTheme.hawthornRed : DuoTheme.cardElevated,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: selected ? DuoTheme.accentRed : DuoTheme.stroke),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(sec.icon, size: 14, color: selected ? Colors.white : DuoTheme.textSecondary),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          sec.label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                            color: selected ? Colors.white : DuoTheme.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildSectionBody(HostController ctrl, double contentWidth) {
-    final isWide = contentWidth >= 700;
-    switch (_activeSection) {
-      case _HostSection.overview:
-        return Column(
-          children: [
-            if (isWide)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: _buildPairingCard(ctrl)),
-                  const SizedBox(width: 18),
-                  Expanded(child: _buildTelemetryCard(ctrl)),
-                ],
-              )
-            else ...[
-              _buildPairingCard(ctrl),
-              const SizedBox(height: 16),
-              _buildTelemetryCard(ctrl),
-            ],
-            const SizedBox(height: 16),
-            _buildOverviewQuickLinksRow(ctrl),
-          ],
-        );
-
-      case _HostSection.aiModel:
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
-            child: Column(
-              children: [
-                _LlmSyncConfigCard(controller: ctrl),
-                const SizedBox(height: 14),
-                _buildAiSyncTipCard(ctrl),
-              ],
-            ),
-          ),
-        );
-
-      case _HostSection.security:
-        if (isWide) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _buildPermissionHealthCard(ctrl)),
-              const SizedBox(width: 18),
-              Expanded(child: _buildSecuritySwitchCard(ctrl)),
-            ],
-          );
-        }
-        return Column(
-          children: [
-            _buildPermissionHealthCard(ctrl),
-            const SizedBox(height: 16),
-            _buildSecuritySwitchCard(ctrl),
-          ],
-        );
-
-      case _HostSection.devicesAndLogs:
-        if (isWide) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _buildTrustedDevicesCard(ctrl)),
-              const SizedBox(width: 18),
-              Expanded(child: _buildAuditLogCard(ctrl)),
-            ],
-          );
-        }
-        return Column(
-          children: [
-            _buildTrustedDevicesCard(ctrl),
-            const SizedBox(height: 16),
-            _buildAuditLogCard(ctrl),
-          ],
-        );
-    }
-  }
-
-  Widget _buildOverviewQuickLinksRow(HostController ctrl) {
-    final perm = ctrl.systemPermissions;
-    final permOk = !Platform.isMacOS || (perm.accessibility && perm.screenRecording);
-    final llmReady = ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured;
-
-    return Row(
-      children: [
-        Expanded(
-          child: _QuickJumpTile(
-            icon: Icons.auto_awesome_rounded,
-            tint: llmReady ? DuoTheme.readyGreen : DuoTheme.brandBlue,
-            title: 'AI 大模型同步',
-            subtitle: llmReady ? '${ctrl.llmConfig.model} · 已开启' : '前往配置 API Key',
-            onTap: () => setState(() => _activeSection = _HostSection.aiModel),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _QuickJumpTile(
-            icon: Icons.verified_user_rounded,
-            tint: permOk ? DuoTheme.readyGreen : DuoTheme.warmOrange,
-            title: '权限与安全策略',
-            subtitle: permOk ? '系统权限均已就绪' : '待授予辅助/录屏权限',
-            onTap: () => setState(() => _activeSection = _HostSection.security),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _QuickJumpTile(
-            icon: Icons.devices_other_rounded,
-            tint: DuoTheme.textPrimary,
-            title: '设备与审计日志',
-            subtitle: '${ctrl.connectedClients.length} 在线 / ${ctrl.trustedDevices.length} 已配对',
-            onTap: () => setState(() => _activeSection = _HostSection.devicesAndLogs),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAiSyncTipCard(HostController ctrl) {
-    return DuoCard(
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: DuoTheme.brandBlue.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.tips_and_updates_rounded, color: DuoTheme.brandBlue, size: 18),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Text(
-              '保存后配置会经由 TLS 加密通道自动同步给已配对 iPhone；若使用本机 Ollama (localhost)，下发时将自动转换为当前局域网 IP。',
-              style: TextStyle(fontSize: 12, color: DuoTheme.textSecondary, height: 1.45),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTopHeader(HostController ctrl) {
+  Widget _buildMinimalHeader(HostController ctrl) {
     final perms = ctrl.permissions;
     final onlineCount = ctrl.connectedClients.length;
     final statusColor = !ctrl.isServerRunning
@@ -350,10 +141,10 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
         ? '服务未启动'
         : (perms.privacyPaused
             ? '隐私暂停中'
-            : (onlineCount > 0 ? '已连接 $onlineCount 台手机' : '局域网广播待命中'));
+            : (onlineCount > 0 ? '已连接 $onlineCount 台手机' : '局域网待命中'));
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
       decoration: const BoxDecoration(
         color: DuoTheme.canvasBg,
         border: Border(bottom: BorderSide(color: DuoTheme.stroke)),
@@ -361,58 +152,92 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
       child: Row(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(11),
-            child: Image.asset('assets/app_icon.png', width: 40, height: 40),
+            borderRadius: BorderRadius.circular(10),
+            child: Image.asset('assets/app_icon.png', width: 36, height: 36),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text(
+                  '糖葫芦遥控器',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: DuoTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
                 Row(
                   children: [
-                    const Flexible(
-                      child: Text(
-                        '糖葫芦遥控器',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: DuoTheme.textPrimary,
+                    Flexible(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () {
+                          Clipboard.setData(ClipboardData(text: '${ctrl.primaryIP}:${ctrl.controlPort}'));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('已复制连接地址 ${ctrl.primaryIP}:${ctrl.controlPort}'),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        child: Text(
+                          '${ctrl.primaryIP}:${ctrl.controlPort}  ·  ${ctrl.displayDeviceName(ctrl.hostName)}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5, color: DuoTheme.textSecondary),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: DuoTheme.hawthornRed.withValues(alpha: 0.20),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: DuoTheme.hawthornRed.withValues(alpha: 0.45)),
-                      ),
-                      child: Text(
-                        Platform.isMacOS ? 'macOS 宿主 v1.0.5' : 'Windows 宿主 v1.0.5',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: DuoTheme.accentRed,
+                    if (ctrl.localIPs.length > 1) ...[
+                      const SizedBox(width: 6),
+                      PopupMenuButton<String>(
+                        tooltip: '切换广播网卡 IP',
+                        onSelected: ctrl.selectPrimaryIp,
+                        color: DuoTheme.cardElevated,
+                        itemBuilder: (_) => ctrl.localIPs
+                            .map(
+                              (ip) => PopupMenuItem<String>(
+                                value: ip,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      ip == ctrl.primaryIP ? Icons.radio_button_checked : Icons.radio_button_off,
+                                      size: 14,
+                                      color: ip == ctrl.primaryIP ? DuoTheme.brandBlue : DuoTheme.textMuted,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(ip, style: const TextStyle(fontSize: 12.5, color: DuoTheme.textPrimary)),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: DuoTheme.cardElevated,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: DuoTheme.stroke),
+                          ),
+                          child: const Text(
+                            '切网卡',
+                            style: TextStyle(fontSize: 10.5, color: DuoTheme.brandBlue, fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '${ctrl.hostName}  ·  ${ctrl.primaryIP}:${ctrl.controlPort}',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: DuoTheme.textSecondary),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 10),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: DuoTheme.cardElevated,
               borderRadius: BorderRadius.circular(999),
@@ -422,41 +247,120 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 8,
-                  height: 8,
+                  width: 7,
+                  height: 7,
                   decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 6),
                 Text(
                   statusLabel,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: statusColor),
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: statusColor),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          _HeaderButton(
-            icon: perms.privacyPaused ? Icons.lock_reset_rounded : Icons.pause_circle_outline_rounded,
-            label: perms.privacyPaused ? '恢复遥控' : '隐私暂停',
-            tint: perms.privacyPaused ? DuoTheme.readyGreen : DuoTheme.warmOrange,
-            onPressed: () {
-              ctrl.updatePermissions(perms.copyWith(privacyPaused: !perms.privacyPaused));
-            },
+          Tooltip(
+            message: '隐藏到顶部状态栏后台待命',
+            child: OutlinedButton.icon(
+              onPressed: () => ctrl.nativeBridge.hideToTray(),
+              icon: const Icon(Icons.vertical_align_top_rounded, size: 15, color: DuoTheme.textSecondary),
+              label: const Text('收起', style: TextStyle(fontSize: 11.5, color: DuoTheme.textSecondary)),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: DuoTheme.cardElevated,
+                side: const BorderSide(color: DuoTheme.stroke),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
           ),
-          const SizedBox(width: 6),
-          _HeaderButton(
-            icon: Icons.minimize_rounded,
-            label: '最小化到托盘',
-            tint: DuoTheme.textSecondary,
-            onPressed: () => ctrl.nativeBridge.hideToTray(),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: '控制、授权与设置',
+            child: IconButton(
+              onPressed: () => _navigateToTarget(HostNavTarget.security),
+              icon: const Icon(Icons.tune_rounded, size: 18, color: DuoTheme.textPrimary),
+              style: IconButton.styleFrom(
+                backgroundColor: DuoTheme.cardElevated,
+                side: const BorderSide(color: DuoTheme.stroke),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
+  Widget _buildPermissionReminderBanner({required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+        color: DuoTheme.warmOrange.withValues(alpha: 0.14),
+        child: const Row(
+          children: [
+            Icon(Icons.verified_user_outlined, size: 15, color: DuoTheme.warmOrange),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '辅助功能或屏幕录制权限待授予，点击前往「控制与授权」二级页开启',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: DuoTheme.warmOrange),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 16, color: DuoTheme.warmOrange),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactSubpageStrip(HostController ctrl) {
+    final perm = ctrl.systemPermissions;
+    final permOk = !Platform.isMacOS || (perm.accessibility && perm.screenRecording);
+    final llmReady = ctrl.llmConfig.enabled && ctrl.llmConfig.isConfigured;
+    final onlineCount = ctrl.connectedClients.length;
+
+    return Row(
+      children: [
+        Expanded(
+          child: _QuickJumpTile(
+            icon: Icons.verified_user_rounded,
+            tint: permOk ? DuoTheme.readyGreen : DuoTheme.warmOrange,
+            title: '控制与授权',
+            subtitle: permOk ? (ctrl.permissions.privacyPaused ? '隐私暂停中' : '策略与权限') : '待授权',
+            onTap: () => _navigateToTarget(HostNavTarget.security),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _QuickJumpTile(
+            icon: Icons.auto_awesome_rounded,
+            tint: llmReady ? DuoTheme.readyGreen : DuoTheme.brandBlue,
+            title: 'AI 大模型',
+            subtitle: llmReady ? ctrl.llmConfig.model : '同步配置',
+            onTap: () => _navigateToTarget(HostNavTarget.aiModel),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _QuickJumpTile(
+            icon: Icons.devices_other_rounded,
+            tint: DuoTheme.textPrimary,
+            title: '遥测与日志',
+            subtitle: '$onlineCount 在线 / ${ctrl.trustedDevices.length} 已配对',
+            onTap: () => _navigateToTarget(HostNavTarget.devicesAndLogs),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildActiveMonitorBanner(HostController ctrl) {
-    final viewers = ctrl.connectedClients.where((c) => c.isMonitoring).map((c) => c.deviceName).join('、');
+    final viewers = ctrl.connectedClients
+        .where((c) => c.isMonitoring)
+        .map((c) => ctrl.displayDeviceName(c.deviceName))
+        .join('、');
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
@@ -495,6 +399,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
 
   Widget _buildPairingCard(HostController ctrl) {
     return DuoCard(
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -514,7 +419,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Row(
             children: [
               Container(
@@ -526,11 +431,11 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
                 child: QrImageView(
                   data: ctrl.pairingQrUri,
                   version: QrVersions.auto,
-                  size: 132,
+                  size: 144,
                   gapless: false,
                 ),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 22),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,34 +444,297 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
                       '6 位动态安全配对码',
                       style: TextStyle(fontSize: 12, color: DuoTheme.textSecondary),
                     ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: DuoTheme.cardElevated,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: DuoTheme.strokeBright),
-                      ),
-                      child: Text(
-                        ctrl.pairingPin.split('').join(' '),
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 3,
-                          color: DuoTheme.textPrimary,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: DuoTheme.cardElevated,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: DuoTheme.strokeBright),
+                          ),
+                          child: Text(
+                            ctrl.pairingPin.split('').join(' '),
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 3,
+                              color: DuoTheme.textPrimary,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Tooltip(
+                          message: '复制 6 位配对码',
+                          child: IconButton(
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: ctrl.pairingPin));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('已复制配对码 ${ctrl.pairingPin}'),
+                                  duration: const Duration(seconds: 2),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 17, color: DuoTheme.textSecondary),
+                            style: IconButton.styleFrom(
+                              backgroundColor: DuoTheme.cardElevated,
+                              side: const BorderSide(color: DuoTheme.stroke),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Text(
-                      '打开 iPhone「糖葫芦遥控器」，点击设备列表中的「${ctrl.hostName}」输入配对码，或点击右上角扫码图标扫一扫直接免密连接。',
-                      style: const TextStyle(fontSize: 11.5, color: DuoTheme.textSecondary, height: 1.45),
+                      '打开 iPhone「糖葫芦遥控器」，点击列表中的「${ctrl.displayDeviceName(ctrl.hostName)}」输入配对码，或扫一扫左侧二维码免密直连。',
+                      style: const TextStyle(fontSize: 12, color: DuoTheme.textSecondary, height: 1.45),
                     ),
                   ],
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 独立二级页面容器：包含「控制与授权」「AI 大模型」「遥测与日志」，支持顶部状态栏菜单直达及页内切换
+class _HostSubpageScreen extends StatefulWidget {
+  final HostController controller;
+  final HostNavTarget initialSection;
+  final ValueChanged<HostNavTarget> onSectionChanged;
+
+  const _HostSubpageScreen({
+    required this.controller,
+    required this.initialSection,
+    required this.onSectionChanged,
+  });
+
+  @override
+  State<_HostSubpageScreen> createState() => _HostSubpageScreenState();
+}
+
+class _HostSubpageScreenState extends State<_HostSubpageScreen> {
+  late HostNavTarget _section;
+
+  @override
+  void initState() {
+    super.initState();
+    _section = widget.initialSection;
+  }
+
+  String get _title => switch (_section) {
+        HostNavTarget.security => '控制、安全与权限授权',
+        HostNavTarget.aiModel => 'AI 大模型同步设置',
+        HostNavTarget.devicesAndLogs => '实时遥测、设备与日志',
+        HostNavTarget.home => '糖葫芦遥控器',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final ctrl = widget.controller;
+        return Scaffold(
+          backgroundColor: DuoTheme.canvasBg,
+          body: SafeArea(
+            child: Column(
+              children: [
+                _buildSubpageHeader(ctrl),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => _buildBody(ctrl, constraints.maxWidth),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSubpageHeader(HostController ctrl) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: const BoxDecoration(
+        color: DuoTheme.canvasBg,
+        border: Border(bottom: BorderSide(color: DuoTheme.stroke)),
+      ),
+      child: Row(
+        children: [
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).pop(),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: DuoTheme.textPrimary,
+              side: const BorderSide(color: DuoTheme.stroke),
+              backgroundColor: DuoTheme.cardElevated,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('返回首页', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              _title,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: DuoTheme.textPrimary),
+            ),
+          ),
+          const SizedBox(width: 10),
+          _buildSubpagePill(HostNavTarget.security, '控制授权', Icons.verified_user_rounded),
+          const SizedBox(width: 6),
+          _buildSubpagePill(HostNavTarget.aiModel, 'AI 模型', Icons.auto_awesome_rounded),
+          const SizedBox(width: 6),
+          _buildSubpagePill(HostNavTarget.devicesAndLogs, '遥测日志', Icons.devices_other_rounded),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubpagePill(HostNavTarget target, String label, IconData icon) {
+    final selected = _section == target;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        setState(() => _section = target);
+        widget.onSectionChanged(target);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? DuoTheme.hawthornRed : DuoTheme.cardElevated,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: selected ? DuoTheme.accentRed : DuoTheme.stroke),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: selected ? Colors.white : DuoTheme.textSecondary),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? Colors.white : DuoTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(HostController ctrl, double maxWidth) {
+    final isWide = maxWidth >= 700;
+    switch (_section) {
+      case HostNavTarget.security:
+        final p = ctrl.permissions;
+        final privacyCard = DuoCard(
+          child: _SwitchItem(
+            title: '隐私暂停（一键挂起远程控制与监控）',
+            subtitle: '开启后任何手机端触控、按键或看屏请求均会被立即拒绝',
+            value: p.privacyPaused,
+            onChanged: (v) => ctrl.updatePermissions(p.copyWith(privacyPaused: v)),
+          ),
+        );
+        if (isWide) {
+          return Column(
+            children: [
+              privacyCard,
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _buildPermissionHealthCard(ctrl)),
+                  const SizedBox(width: 18),
+                  Expanded(child: _buildSecuritySwitchCard(ctrl)),
+                ],
+              ),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            privacyCard,
+            const SizedBox(height: 14),
+            _buildPermissionHealthCard(ctrl),
+            const SizedBox(height: 14),
+            _buildSecuritySwitchCard(ctrl),
+          ],
+        );
+
+      case HostNavTarget.aiModel:
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 740),
+            child: Column(
+              children: [
+                _LlmSyncConfigCard(controller: ctrl),
+                const SizedBox(height: 14),
+                _buildAiSyncTipCard(ctrl),
+              ],
+            ),
+          ),
+        );
+
+      case HostNavTarget.devicesAndLogs:
+      case HostNavTarget.home:
+        return Column(
+          children: [
+            _buildTelemetryCard(ctrl),
+            const SizedBox(height: 16),
+            if (isWide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _buildTrustedDevicesCard(ctrl)),
+                  const SizedBox(width: 18),
+                  Expanded(child: _buildAuditLogCard(ctrl)),
+                ],
+              )
+            else ...[
+              _buildTrustedDevicesCard(ctrl),
+              const SizedBox(height: 14),
+              _buildAuditLogCard(ctrl),
+            ],
+          ],
+        );
+    }
+  }
+
+  Widget _buildAiSyncTipCard(HostController ctrl) {
+    return DuoCard(
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: DuoTheme.brandBlue.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.tips_and_updates_rounded, color: DuoTheme.brandBlue, size: 18),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              '保存后配置会经由 TLS 加密通道自动同步给已配对 iPhone；若使用本机 Ollama (localhost)，下发时将自动转换为当前局域网 IP。',
+              style: TextStyle(fontSize: 12, color: DuoTheme.textSecondary, height: 1.45),
+            ),
           ),
         ],
       ),
@@ -609,8 +777,75 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
               title: '屏幕录制权限（实时桌面监控必需）',
               granted: perm.screenRecording,
               actionLabel: '前往授权',
-              onAction: () => ctrl.nativeBridge.requestScreenRecordingPermission(),
+              onAction: () => ctrl.requestScreenRecordingWithHint(),
             ),
+            if (!perm.screenRecording && ctrl.requestedScreenRecordingRestartHint) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: DuoTheme.warmOrange.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: DuoTheme.warmOrange.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.restart_alt_rounded, size: 17, color: DuoTheme.warmOrange),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        '若您已在系统设置勾选屏幕录制开关，macOS 需重启一次应用方可生效。',
+                        style: TextStyle(fontSize: 12, color: DuoTheme.textPrimary, height: 1.35),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () => ctrl.restartApplication(),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: DuoTheme.warmOrange,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                      child: const Text('重启生效', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (!perm.accessibility || !perm.screenRecording) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: DuoTheme.brandBlue.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: DuoTheme.brandBlue.withValues(alpha: 0.25)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.help_outline_rounded, size: 16, color: DuoTheme.brandBlue),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '授权列表名称为「${ctrl.appBundleName}」；若未在系统设置中看到，可点右侧在 Finder 定位后拖入列表中，或点击列表左下角「+」添加。',
+                        style: const TextStyle(fontSize: 12, color: DuoTheme.textSecondary, height: 1.4),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => ctrl.nativeBridge.revealAppInFinder(),
+                      icon: const Icon(Icons.folder_open_rounded, size: 15),
+                      label: const Text('在 Finder 中显示'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: DuoTheme.brandBlue,
+                        side: BorderSide(color: DuoTheme.brandBlue.withValues(alpha: 0.5)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ] else ...[
             _PermissionRow(
               title: 'Windows 本地网络入站监听通道',
@@ -671,6 +906,12 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
             subtitle: '登录电脑后自动后台待命，随时可手机唤醒控制',
             value: p.autoLaunch,
             onChanged: (v) => ctrl.updatePermissions(p.copyWith(autoLaunch: v)),
+          ),
+          _SwitchItem(
+            title: '隐藏真实设备名称（隐私打码显示）',
+            subtitle: '对主机与移动设备名进行局部脱敏，防止截图/演示泄露隐私',
+            value: p.maskDeviceNames,
+            onChanged: (v) => ctrl.updatePermissions(p.copyWith(maskDeviceNames: v)),
           ),
         ],
       ),
@@ -761,6 +1002,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
   Widget _buildTrustedDevicesCard(HostController ctrl) {
     final devices = ctrl.trustedDevices;
     final onlineIds = ctrl.connectedClients.map((e) => e.clientId).toSet();
+    final hasOffline = devices.any((d) => !onlineIds.contains(d.clientId));
 
     return DuoCard(
       child: Column(
@@ -774,6 +1016,13 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
                 '已授权移动设备 (${devices.length})',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: DuoTheme.textPrimary),
               ),
+              const Spacer(),
+              if (hasOffline)
+                TextButton.icon(
+                  onPressed: ctrl.clearOfflineTrustedDevices,
+                  icon: const Icon(Icons.cleaning_services_rounded, size: 14, color: DuoTheme.textSecondary),
+                  label: const Text('清理离线', style: TextStyle(fontSize: 11.5, color: DuoTheme.textSecondary)),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -782,7 +1031,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
               padding: EdgeInsets.symmetric(vertical: 14),
               child: Center(
                 child: Text(
-                  '暂无已配对手机，请用 iPhone 端扫码或输入上方 6 位配对码完成绑定',
+                  '暂无已配对手机，请用 iPhone 端扫码或输入首页 6 位配对码完成绑定',
                   style: TextStyle(fontSize: 12, color: DuoTheme.textMuted),
                 ),
               ),
@@ -814,7 +1063,7 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              dev.deviceName,
+                              ctrl.displayDeviceName(dev.deviceName),
                               style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: DuoTheme.textPrimary),
                             ),
                             Text(
@@ -847,19 +1096,25 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.history_rounded, color: DuoTheme.textSecondary, size: 20),
-              SizedBox(width: 8),
-              Text(
+              const Icon(Icons.history_rounded, color: DuoTheme.textSecondary, size: 20),
+              const SizedBox(width: 8),
+              const Text(
                 '连接与指令审计日志',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: DuoTheme.textPrimary),
               ),
+              const Spacer(),
+              if (logs.isNotEmpty)
+                TextButton(
+                  onPressed: ctrl.clearAuditLogs,
+                  child: const Text('清空', style: TextStyle(fontSize: 11.5, color: DuoTheme.textSecondary)),
+                ),
             ],
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 280,
+            height: 240,
             child: logs.isEmpty
                 ? const Center(child: Text('暂无日志记录', style: TextStyle(fontSize: 12, color: DuoTheme.textMuted)))
                 : ListView.builder(
@@ -903,36 +1158,6 @@ class _DesktopHostHomePageState extends State<DesktopHostHomePage> {
   String _formatTime(DateTime t) {
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
-  }
-}
-
-class _HeaderButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color tint;
-  final VoidCallback onPressed;
-
-  const _HeaderButton({
-    required this.icon,
-    required this.label,
-    required this.tint,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: tint,
-        side: BorderSide(color: tint.withValues(alpha: 0.35)),
-        backgroundColor: DuoTheme.cardElevated,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      icon: Icon(icon, size: 16),
-      label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-    );
   }
 }
 
@@ -1431,84 +1656,6 @@ class _LlmSyncConfigCardState extends State<_LlmSyncConfigCard> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _NavRailItem extends StatelessWidget {
-  final _HostSection section;
-  final bool selected;
-  final String? badgeText;
-  final bool hasAlertDot;
-  final Color alertDotColor;
-  final VoidCallback onTap;
-
-  const _NavRailItem({
-    required this.section,
-    required this.selected,
-    this.badgeText,
-    this.hasAlertDot = false,
-    this.alertDotColor = DuoTheme.warmOrange,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(11),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? DuoTheme.hawthornRed : Colors.transparent,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: selected ? DuoTheme.accentRed : Colors.transparent,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                section.icon,
-                size: 17,
-                color: selected ? Colors.white : DuoTheme.textSecondary,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  section.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? Colors.white : DuoTheme.textSecondary,
-                  ),
-                ),
-              ),
-              if (badgeText != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: selected ? Colors.white.withValues(alpha: 0.22) : DuoTheme.cardElevated,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    badgeText!,
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
-                  ),
-                )
-              else if (hasAlertDot)
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: alertDotColor, shape: BoxShape.circle),
-                ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

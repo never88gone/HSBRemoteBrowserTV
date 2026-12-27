@@ -4,6 +4,7 @@ class DesktopPermissionsConfig {
   final bool allowPowerDangerous;
   final bool privacyPaused;
   final bool autoLaunch;
+  final bool maskDeviceNames;
 
   const DesktopPermissionsConfig({
     this.allowMonitor = true,
@@ -11,6 +12,7 @@ class DesktopPermissionsConfig {
     this.allowPowerDangerous = false,
     this.privacyPaused = false,
     this.autoLaunch = false,
+    this.maskDeviceNames = true,
   });
 
   DesktopPermissionsConfig copyWith({
@@ -19,6 +21,7 @@ class DesktopPermissionsConfig {
     bool? allowPowerDangerous,
     bool? privacyPaused,
     bool? autoLaunch,
+    bool? maskDeviceNames,
   }) {
     return DesktopPermissionsConfig(
       allowMonitor: allowMonitor ?? this.allowMonitor,
@@ -26,6 +29,7 @@ class DesktopPermissionsConfig {
       allowPowerDangerous: allowPowerDangerous ?? this.allowPowerDangerous,
       privacyPaused: privacyPaused ?? this.privacyPaused,
       autoLaunch: autoLaunch ?? this.autoLaunch,
+      maskDeviceNames: maskDeviceNames ?? this.maskDeviceNames,
     );
   }
 
@@ -35,6 +39,7 @@ class DesktopPermissionsConfig {
         'allowPowerDangerous': allowPowerDangerous,
         'privacyPaused': privacyPaused,
         'autoLaunch': autoLaunch,
+        'maskDeviceNames': maskDeviceNames,
       };
 
   factory DesktopPermissionsConfig.fromJson(Map<String, dynamic> json) {
@@ -44,6 +49,7 @@ class DesktopPermissionsConfig {
       allowPowerDangerous: json['allowPowerDangerous'] as bool? ?? false,
       privacyPaused: json['privacyPaused'] as bool? ?? false,
       autoLaunch: json['autoLaunch'] as bool? ?? false,
+      maskDeviceNames: json['maskDeviceNames'] as bool? ?? true,
     );
   }
 }

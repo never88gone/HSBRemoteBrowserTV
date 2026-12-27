@@ -2,11 +2,24 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../app/app_locale.dart';
 import '../../../core/duo_theme.dart';
 
-/// 1:1 复刻原生 `ModernTouchpadView.swift` 与 `02_5.5x微操触控板与实时键盘.png`
+class TouchpadQuickKey {
+  const TouchpadQuickKey({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+}
+
+/// 1:1 复刻原生 `ModernTouchpadView.swift` 并增强多指质心滚动与长按左键拖拽
 class ModernTouchpadView extends StatefulWidget {
   const ModernTouchpadView({
     super.key,
@@ -14,6 +27,12 @@ class ModernTouchpadView extends StatefulWidget {
     required this.onPanEnd,
     required this.onTap,
     required this.onScroll,
+    this.onDragStart,
+    this.onDragUpdate,
+    this.onDragEnd,
+    this.onMiddleClick,
+    this.onKeyboard,
+    this.topActions,
     this.isSystemMode = false,
     this.onToggleSystemMode,
     this.onToggleFullScreen,
@@ -30,6 +49,12 @@ class ModernTouchpadView extends StatefulWidget {
   final VoidCallback onPanEnd;
   final void Function(int mode) onTap; // 1=左键, 2=双击, 3=双指右键
   final void Function(double dx, double dy) onScroll;
+  final VoidCallback? onDragStart;
+  final void Function(double dx, double dy)? onDragUpdate;
+  final VoidCallback? onDragEnd;
+  final VoidCallback? onMiddleClick;
+  final VoidCallback? onKeyboard;
+  final List<TouchpadQuickKey>? topActions;
   final bool isSystemMode;
   final VoidCallback? onToggleSystemMode;
   final VoidCallback? onToggleFullScreen;
@@ -46,28 +71,47 @@ class ModernTouchpadView extends StatefulWidget {
 }
 
 class _ModernTouchpadViewState extends State<ModernTouchpadView> {
-  final Set<int> _activePointers = {};
-  Offset? _lastSinglePos;
+  final Map<int, Offset> _pointerPositions = {};
   Offset? _lastCentroid;
   Offset _lastVelocity = Offset.zero;
   Timer? _inertiaTimer;
+  Timer? _longPressTimer;
   DateTime _lastTapAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _didMove = false;
   bool _multiTouch = false;
   bool _isTouching = false;
+  bool _isDragging = false;
+
+  void _cancelTimers() {
+    _inertiaTimer?.cancel();
+    _inertiaTimer = null;
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+  }
 
   void _cancelInertia() {
     _inertiaTimer?.cancel();
     _inertiaTimer = null;
   }
 
+  Offset _computeCentroid() {
+    if (_pointerPositions.isEmpty) return Offset.zero;
+    var sum = Offset.zero;
+    for (final p in _pointerPositions.values) {
+      sum += p;
+    }
+    return sum / _pointerPositions.length.toDouble();
+  }
+
   void _startInertia(Offset velocity) {
     _cancelInertia();
+    if (_isDragging) return;
     var vx = velocity.dx * 0.014;
     var vy = velocity.dy * 0.014;
     if (vx.abs() < 0.8 && vy.abs() < 0.8) return;
 
     var step = 0;
+    final wasMulti = _multiTouch;
     _inertiaTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
       step++;
       final factor = 1.0 - (step / 10.0);
@@ -77,7 +121,7 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
         return;
       }
       final ease = factor * factor;
-      if (_multiTouch) {
+      if (wasMulti) {
         widget.onScroll(vx * ease, vy * ease);
       } else {
         widget.onPan(vx * ease, vy * ease);
@@ -87,7 +131,7 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
 
   @override
   void dispose() {
-    _cancelInertia();
+    _cancelTimers();
     super.dispose();
   }
 
@@ -99,89 +143,209 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
         widget.onReload != null ||
         widget.onHome != null ||
         widget.onZoom != null;
+    final hasDesktopTopActions =
+        widget.topActions != null && widget.topActions!.isNotEmpty;
 
     return Column(
       children: [
+        if (hasDesktopTopActions) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final item in widget.topActions!) ...[
+                  TactilePressable(
+                    onTap: item.onTap,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1F2028),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(item.icon, size: 13, color: Colors.white70),
+                          const SizedBox(width: 5),
+                          Text(
+                            item.label,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+                if (widget.onToggleFullScreen != null)
+                  TactilePressable(
+                    onTap: widget.onToggleFullScreen!,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: widget.isFullScreen
+                            ? DuoPalette.accentRed.withValues(alpha: 0.25)
+                            : const Color(0xFF1F2028),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: widget.isFullScreen
+                              ? DuoPalette.accentRed.withValues(alpha: 0.6)
+                              : Colors.white.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Icon(
+                        widget.isFullScreen
+                            ? Icons.fullscreen_exit_rounded
+                            : Icons.fullscreen_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Expanded(
           child: Listener(
             onPointerDown: (e) {
-              _cancelInertia();
-              _activePointers.add(e.pointer);
+              _cancelTimers();
+              _pointerPositions[e.pointer] = e.localPosition;
               setState(() => _isTouching = true);
-              if (_activePointers.length == 1) {
-                _lastSinglePos = e.localPosition;
+              _lastCentroid = _computeCentroid();
+              if (_pointerPositions.length == 1) {
                 _didMove = false;
                 _multiTouch = false;
+                _isDragging = false;
                 _lastVelocity = Offset.zero;
+                if (widget.onDragStart != null) {
+                  _longPressTimer = Timer(
+                    const Duration(milliseconds: 320),
+                    () {
+                      if (!mounted ||
+                          _pointerPositions.length != 1 ||
+                          _didMove) {
+                        return;
+                      }
+                      HapticFeedback.mediumImpact();
+                      setState(() => _isDragging = true);
+                      widget.onDragStart!.call();
+                    },
+                  );
+                }
               } else {
                 _multiTouch = true;
-                _lastCentroid = e.localPosition;
+                if (_isDragging) {
+                  setState(() => _isDragging = false);
+                  widget.onDragEnd?.call();
+                }
               }
             },
             onPointerMove: (e) {
-              if (_activePointers.length >= 2) {
-                final prev = _lastCentroid ?? e.localPosition;
-                final delta = e.localPosition - prev;
-                _lastCentroid = e.localPosition;
-                if (delta.distance > 0.5) {
-                  _didMove = true;
-                  widget.onScroll(delta.dx, delta.dy);
-                }
+              if (!_pointerPositions.containsKey(e.pointer)) return;
+              _pointerPositions[e.pointer] = e.localPosition;
+              final nextCentroid = _computeCentroid();
+              final prev = _lastCentroid ?? nextCentroid;
+              final delta = nextCentroid - prev;
+              _lastCentroid = nextCentroid;
+
+              if (delta.distance <= 0.4) return;
+              _didMove = true;
+              _longPressTimer?.cancel();
+
+              if (_isDragging) {
+                widget.onDragUpdate?.call(delta.dx, delta.dy);
+              } else if (_pointerPositions.length >= 2) {
+                _lastVelocity = delta * 50;
+                widget.onScroll(delta.dx, delta.dy);
               } else {
-                final prev = _lastSinglePos ?? e.localPosition;
-                final delta = e.localPosition - prev;
-                _lastSinglePos = e.localPosition;
-                if (delta.distance > 0.5) {
-                  _didMove = true;
-                  _lastVelocity = delta * 60;
-                  widget.onPan(delta.dx, delta.dy);
-                }
+                _lastVelocity = delta * 60;
+                widget.onPan(delta.dx, delta.dy);
               }
             },
             onPointerUp: (e) {
-              _activePointers.remove(e.pointer);
-              if (_activePointers.isEmpty) {
-                setState(() => _isTouching = false);
-                if (!_didMove) {
-                  if (_multiTouch) {
-                    widget.onTap(3);
-                  } else {
-                    final now = DateTime.now();
-                    if (now.difference(_lastTapAt).inMilliseconds < 280) {
-                      widget.onTap(2);
-                    } else {
-                      widget.onTap(1);
-                    }
-                    _lastTapAt = now;
-                  }
-                  widget.onPanEnd();
-                } else {
-                  _startInertia(_lastVelocity);
-                }
-                _lastSinglePos = null;
-                _lastCentroid = null;
+              _pointerPositions.remove(e.pointer);
+              if (_pointerPositions.isNotEmpty) {
+                // 当从双指松开一根手指时重置质心避免瞬跳
+                _lastCentroid = _computeCentroid();
+                return;
               }
+              _longPressTimer?.cancel();
+              final wasDragging = _isDragging;
+              setState(() {
+                _isTouching = false;
+                _isDragging = false;
+              });
+              if (wasDragging) {
+                widget.onDragEnd?.call();
+                widget.onPanEnd();
+              } else if (!_didMove) {
+                if (_multiTouch) {
+                  widget.onTap(3);
+                } else {
+                  final now = DateTime.now();
+                  if (now.difference(_lastTapAt).inMilliseconds < 280) {
+                    widget.onTap(2);
+                  } else {
+                    widget.onTap(1);
+                  }
+                  _lastTapAt = now;
+                }
+                widget.onPanEnd();
+              } else {
+                _startInertia(_lastVelocity);
+              }
+              _lastCentroid = null;
             },
             onPointerCancel: (e) {
-              _activePointers.remove(e.pointer);
-              if (_activePointers.isEmpty) {
-                setState(() => _isTouching = false);
-                widget.onPanEnd();
+              _pointerPositions.remove(e.pointer);
+              if (_pointerPositions.isNotEmpty) {
+                _lastCentroid = _computeCentroid();
+                return;
               }
+              _cancelTimers();
+              final wasDragging = _isDragging;
+              setState(() {
+                _isTouching = false;
+                _isDragging = false;
+              });
+              if (wasDragging) {
+                widget.onDragEnd?.call();
+              }
+              widget.onPanEnd();
+              _lastCentroid = null;
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 140),
               width: double.infinity,
               decoration: BoxDecoration(
-                color: _isTouching
-                    ? const Color(0xFF282930)
-                    : const Color(0xFF232429),
+                color: _isDragging
+                    ? const Color(0xFF322327)
+                    : (_isTouching
+                        ? const Color(0xFF282930)
+                        : const Color(0xFF232429)),
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: widget.isSystemMode
-                      ? DuoPalette.brandBlue.withValues(alpha: 0.45)
-                      : Colors.white.withValues(alpha: 0.08),
-                  width: 1.0,
+                  color: _isDragging
+                      ? DuoPalette.accentRed.withValues(alpha: 0.75)
+                      : (widget.isSystemMode
+                          ? DuoPalette.brandBlue.withValues(alpha: 0.45)
+                          : Colors.white.withValues(alpha: 0.08)),
+                  width: _isDragging ? 1.5 : 1.0,
                 ),
               ),
               child: Stack(
@@ -191,21 +355,29 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          widget.isSystemMode
-                              ? Icons.swipe_rounded
-                              : Icons.near_me_rounded,
+                          _isDragging
+                              ? Icons.drag_indicator_rounded
+                              : (widget.isSystemMode
+                                  ? Icons.swipe_rounded
+                                  : Icons.near_me_rounded),
                           size: 38,
-                          color: Colors.white.withValues(alpha: 0.28),
+                          color: _isDragging
+                              ? DuoPalette.accentRed.withValues(alpha: 0.85)
+                              : Colors.white.withValues(alpha: 0.28),
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          widget.hintText ??
-                              (widget.isSystemMode
-                                  ? context.l10n.touchpadSystemHint
-                                  : context.l10n.touchpadCursorHint),
+                          _isDragging
+                              ? '正在拖拽窗口 / 文本（松开完成）'
+                              : (widget.hintText ??
+                                  (widget.isSystemMode
+                                      ? context.l10n.touchpadSystemHint
+                                      : context.l10n.touchpadCursorHint)),
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.42),
+                            color: _isDragging
+                                ? Colors.white.withValues(alpha: 0.88)
+                                : Colors.white.withValues(alpha: 0.42),
                             fontSize: 13.5,
                             fontWeight: FontWeight.w500,
                           ),
@@ -213,8 +385,9 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
                       ],
                     ),
                   ),
-                  if (widget.onToggleSystemMode != null ||
-                      widget.onToggleFullScreen != null)
+                  if (!hasDesktopTopActions &&
+                      (widget.onToggleSystemMode != null ||
+                          widget.onToggleFullScreen != null))
                     Positioned(
                       top: 10,
                       right: 10,
@@ -346,13 +519,47 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
                   () => widget.onTap(1),
                 ),
               ),
-              const SizedBox(width: 10),
+              if (widget.onMiddleClick != null) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _clickBarButton(
+                    '中键',
+                    widget.onMiddleClick!,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
               Expanded(
                 child: _clickBarButton(
                   context.l10n.touchpadRightBack,
                   () => widget.onTap(3),
                 ),
               ),
+              if (widget.onKeyboard != null) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TactilePressable(
+                    onTap: widget.onKeyboard!,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: DuoPalette.hawthornRed,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          '键盘',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
       ],

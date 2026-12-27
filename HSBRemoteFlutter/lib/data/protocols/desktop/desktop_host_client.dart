@@ -5,6 +5,7 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../../../domain/models/desktop_models.dart';
 import '../../../domain/models/remote_constants.dart';
@@ -59,6 +60,7 @@ class DesktopHostClient extends ChangeNotifier {
   String? _activeToken;
   String? _pendingPin;
   String? _expectedFingerprint;
+  bool _disposed = false;
   int _fpsCounter = 0;
   DateTime _fpsLastTick = DateTime.now();
 
@@ -143,6 +145,7 @@ class DesktopHostClient extends ChangeNotifier {
         sendControlJson({
           'type': 'auth',
           'clientId': clientId,
+          'deviceToken': _activeToken,
           'token': _activeToken,
           'deviceName': myName,
         });
@@ -215,6 +218,7 @@ class DesktopHostClient extends ChangeNotifier {
     isConnecting = false;
     isPairing = false;
     isMonitoring = false;
+    if (_disposed) return;
     onError?.call(reason);
     notifyListeners();
   }
@@ -228,8 +232,10 @@ class DesktopHostClient extends ChangeNotifier {
 
       switch (type) {
         case 'pair.ok':
+        case 'pair_ok':
         case 'auth.ok':
-          final token = json['token']?.toString();
+        case 'auth_ok':
+          final token = (json['deviceToken'] ?? json['token'])?.toString();
           if (token != null && token.isNotEmpty) {
             _activeToken = token;
             final key = _hostKey(
@@ -256,12 +262,42 @@ class DesktopHostClient extends ChangeNotifier {
           if (json['telemetry'] is Map) {
             telemetry.updateFromMap(json['telemetry'] as Map);
           }
-          requestLlmConfigSync();
+          if (json['llmConfig'] is Map) {
+            final cfg = DesktopSyncedLlmConfig.fromJson(
+              json['llmConfig'] as Map,
+              hostName: json['hostName']?.toString() ?? currentDeviceName ?? '电脑桌面',
+            );
+            syncedLlmConfig = cfg;
+            _storage.saveSyncedLlmConfig(cfg.toJson());
+            onLlmConfigSynced?.call(cfg);
+          } else {
+            requestLlmConfigSync();
+          }
           notifyListeners();
         case 'auth.required':
+        case 'auth_required':
         case 'pair.required':
+        case 'pair_required':
+          final pin = _pendingPin?.trim() ?? '';
+          if (pin.isNotEmpty) {
+            _pendingPin = null;
+            _activeToken = null;
+            isConnecting = true;
+            isPairing = true;
+            unawaited(submitPin(pin));
+            notifyListeners();
+            return;
+          }
           isConnecting = false;
           isPairing = true;
+          onPairingRequired?.call();
+          notifyListeners();
+        case 'auth_failed':
+        case 'auth.failed':
+          isConnecting = false;
+          isPairing = true;
+          final reason = json['reason']?.toString() ?? '配对验证失败';
+          onError?.call(reason);
           onPairingRequired?.call();
           notifyListeners();
         case 'telemetry':
@@ -272,14 +308,19 @@ class DesktopHostClient extends ChangeNotifier {
           }
           notifyListeners();
         case 'permissions':
-          if (json['data'] is Map) {
-            permissions = DesktopHostPermissions.fromMap(json['data'] as Map);
+        case 'permissions_changed':
+          final permMap = json['permissions'] ?? json['data'];
+          if (permMap is Map) {
+            permissions = DesktopHostPermissions.fromMap(permMap);
             notifyListeners();
           }
+        case 'clipboard_data':
         case 'clipboard.data':
           latestClipboardText = json['text']?.toString() ?? '';
-          lastActionNotice = '已获取电脑剪贴板';
+          Clipboard.setData(ClipboardData(text: latestClipboardText));
+          lastActionNotice = '已读取电脑剪贴板并写入手机剪贴板';
           notifyListeners();
+        case 'llm_config_sync':
         case 'llm.config':
           if (json['config'] is Map) {
             final cfg = DesktopSyncedLlmConfig.fromJson(
@@ -292,6 +333,15 @@ class DesktopHostClient extends ChangeNotifier {
             lastActionNotice = cfg.enabled
                 ? '已同步 ${cfg.syncedFromHostName} 大模型配置（${cfg.model}）'
                 : '电脑端已暂停大模型配置同步';
+            notifyListeners();
+          }
+        case 'action_result':
+          final msg = json['message']?.toString();
+          if (msg != null && msg.isNotEmpty) {
+            lastActionNotice = msg;
+            if (json['ok'] == false) {
+              onError?.call(msg);
+            }
             notifyListeners();
           }
         case 'revoked':
@@ -328,12 +378,23 @@ class DesktopHostClient extends ChangeNotifier {
 
   // MARK: - Outbound Remote / Trackpad / System Commands
 
+  static (double, double) _acceleratePointerDelta(double dx, double dy) {
+    final dist = (dx * dx + dy * dy);
+    // 慢速微移 1.75x，快速滑屏顺滑加速到 ~3.8x，贴近 MacBook 原生触控板手感
+    final gain = dist < 4.0
+        ? 1.75
+        : (dist < 64.0 ? 2.45 : (dist < 400.0 ? 3.1 : 3.8));
+    return (dx * gain, dy * gain);
+  }
+
   void sendCursorMove(double dx, double dy) {
     if (!isConnected) return;
+    if (dx.abs() < 0.01 && dy.abs() < 0.01) return;
+    final (adx, ady) = _acceleratePointerDelta(dx, dy);
     sendControlJson({
       'type': 'cursor.move',
-      'dx': dx * HSBRemoteConstants.cursorScale * 0.48,
-      'dy': dy * HSBRemoteConstants.cursorScale * 0.48,
+      'dx': adx,
+      'dy': ady,
     });
   }
 
@@ -348,11 +409,14 @@ class DesktopHostClient extends ChangeNotifier {
     required double dy,
   }) {
     if (!isConnected) return;
+    final (adx, ady) = state == DragState.changed
+        ? _acceleratePointerDelta(dx, dy)
+        : (dx, dy);
     sendControlJson({
       'type': 'mouse.drag',
       'state': state.value,
-      'dx': dx * HSBRemoteConstants.cursorScale * 0.48,
-      'dy': dy * HSBRemoteConstants.cursorScale * 0.48,
+      'dx': adx,
+      'dy': ady,
     });
   }
 
@@ -416,17 +480,17 @@ class DesktopHostClient extends ChangeNotifier {
 
   void launchQuickApp(String appId) {
     if (!isConnected) return;
-    sendControlJson({'type': 'app.launch', 'appId': appId});
+    sendControlJson({'type': 'system.launchApp', 'identifier': appId});
   }
 
   void requestClipboardFromHost() {
     if (!isConnected) return;
-    sendControlJson({'type': 'clipboard.get'});
+    sendControlJson({'type': 'system.clipboardGet'});
   }
 
   void pushClipboardToHost(String text) {
     if (!isConnected) return;
-    sendControlJson({'type': 'clipboard.set', 'text': text});
+    sendControlJson({'type': 'system.clipboardSet', 'text': text});
   }
 
   void requestLlmConfigSync() {
@@ -437,14 +501,17 @@ class DesktopHostClient extends ChangeNotifier {
   void sendMonitorTouch({
     required double normX,
     required double normY,
-    required String action,
+    String button = 'left',
+    int count = 1,
   }) {
     if (!isConnected) return;
     sendControlJson({
-      'type': 'monitor.touch',
-      'x': normX.clamp(0.0, 1.0),
-      'y': normY.clamp(0.0, 1.0),
-      'action': action,
+      'type': 'monitor.tap',
+      'displayId': selectedDisplayId,
+      'xRatio': normX.clamp(0.0, 1.0),
+      'yRatio': normY.clamp(0.0, 1.0),
+      'button': button,
+      'count': count,
     });
   }
 
@@ -452,7 +519,7 @@ class DesktopHostClient extends ChangeNotifier {
 
   Future<void> startMonitor() async {
     if (!isConnected || currentHost == null || _activeToken == null) return;
-    await stopMonitor();
+    await stopMonitor(notify: false);
 
     try {
       final socket = await SecureSocket.connect(
@@ -476,11 +543,7 @@ class DesktopHostClient extends ChangeNotifier {
       final clientId = await _storage.getOrCreateClientUuid();
       final handshake = jsonEncode({
         'clientId': clientId,
-        'token': _activeToken,
-        'displayId': selectedDisplayId,
-        'maxWidth': selectedQualityPreset.maxWidth,
-        'fps': selectedQualityPreset.fps,
-        'quality': selectedQualityPreset.quality,
+        'deviceToken': _activeToken,
       });
       socket.write('$handshake\n');
 
@@ -495,6 +558,15 @@ class DesktopHostClient extends ChangeNotifier {
           notifyListeners();
         },
       );
+
+      // 同时通知 WebSocket 控制通道启动抓屏帧调度
+      sendControlJson({
+        'type': 'monitor.start',
+        'displayId': selectedDisplayId,
+        'width': selectedQualityPreset.maxWidth,
+        'fps': selectedQualityPreset.fps,
+        'quality': selectedQualityPreset.quality,
+      });
       notifyListeners();
     } catch (e) {
       lastActionNotice = '屏幕监控连接失败：$e';
@@ -504,7 +576,11 @@ class DesktopHostClient extends ChangeNotifier {
   }
 
   Future<void> stopMonitor({bool notify = true}) async {
+    final wasMonitoring = isMonitoring;
     isMonitoring = false;
+    if (wasMonitoring && isConnected) {
+      sendControlJson({'type': 'monitor.stop'});
+    }
     final s = _streamSocket;
     _streamSocket = null;
     _streamBuffer.clear();
@@ -568,7 +644,14 @@ class DesktopHostClient extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     disconnect(notify: false);
     super.dispose();
   }

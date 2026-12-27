@@ -55,6 +55,10 @@ class DesktopNativeBridge {
     await _channel.invokeMethod('requestScreenRecordingPermission');
   }
 
+  Future<void> revealAppInFinder() async {
+    await _channel.invokeMethod('revealAppInFinder');
+  }
+
   Future<void> openFirewallSettings() async {
     await _channel.invokeMethod('openFirewallSettings');
   }
@@ -186,6 +190,9 @@ class DesktopNativeBridge {
     required bool privacyPaused,
     required String hostName,
     required String ip,
+    int port = 56890,
+    String pin = '',
+    bool permissionsMissing = false,
   }) async {
     await _channel.invokeMethod('updateTrayStatus', {
       'connectedCount': connectedCount,
@@ -193,7 +200,14 @@ class DesktopNativeBridge {
       'privacyPaused': privacyPaused,
       'hostName': hostName,
       'ip': ip,
+      'port': port,
+      'pin': pin,
+      'permissionsMissing': permissionsMissing,
     });
+  }
+
+  Future<void> restartApp() async {
+    await _channel.invokeMethod('restartApp');
   }
 
   Future<void> showMainWindow() async {
