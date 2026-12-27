@@ -76,6 +76,10 @@ class _HSBRemoteAppState extends State<HSBRemoteApp>
       final route = switch (page) {
         'remote' => AppRoutes.remote,
         'settings' => AppRoutes.settings,
+        'contact' => AppRoutes.contactUs,
+        'privacy' => AppRoutes.privacyPolicy,
+        'about' => AppRoutes.about,
+        'opensource' || 'components' => AppRoutes.openSourceLibraries,
         'ai' || 'ai_center' => AppRoutes.aiModelCenter,
         'avatar' || 'chat' => AppRoutes.aiAvatarChat,
         'watch' || 'hardware' => AppRoutes.watchAndHardware,

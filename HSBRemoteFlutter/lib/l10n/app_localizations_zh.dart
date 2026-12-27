@@ -576,28 +576,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPrivacy => '隐私政策';
 
   @override
-  String get settingsPrivacyBody =>
-      '糖葫芦遥控器坚持 100% 本地局域网点对点加密通信。\n所有遥控指令与配对凭据均仅保存在您的设备本地安全存储中，绝不上传至任何第三方云端中转服务器。';
-
-  @override
   String get settingsContact => '联系我们';
 
   @override
-  String get settingsContactBody =>
-      '糖葫芦团队（Tanghulu Team）\n如需反馈或技术支持，请通过应用商店评论或项目工单渠道联系。';
-
-  @override
   String get settingsAbout => '关于我们';
-
-  @override
-  String get settingsAboutTitle => '关于糖葫芦遥控器';
-
-  @override
-  String get settingsAboutBody =>
-      '糖葫芦遥控器 (Flutter 跨平台版)\n版本 1.0.6 (Build 1)\n支持 Android 与 iOS 双平台，覆盖糖葫芦大屏浏览器、Android TV、Apple TV、macOS 隔空播放与桌面宿主。';
-
-  @override
-  String get settingsFooterVersion => '糖葫芦遥控器 Flutter 跨平台版 v1.0.6 (1)';
 
   @override
   String get aiModelsTitle => 'AI 模型中心';
@@ -1052,4 +1034,197 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get scannerPairFailed => '配对参数不完整或连接失败，请重试';
+
+  @override
+  String get settingsOpenSourceSub => 'Flutter · BouncyCastle · cryptography 等';
+
+  @override
+  String get settingsVersionLabel => '糖葫芦遥控器 版本';
+
+  @override
+  String get settingsFooterArchitecture => '跨平台 Flutter 响应式引擎 · 双端双栏自适应';
+
+  @override
+  String get langNameChinese => '中文';
+
+  @override
+  String get langNameEnglish => '英文';
+
+  @override
+  String get langNameJapanese => '日文';
+
+  @override
+  String get langNameKorean => '韩文';
+
+  @override
+  String get langNameFrench => '法文';
+
+  @override
+  String get langNameGerman => '德文';
+
+  @override
+  String get langNameSpanish => '西班牙文';
+
+  @override
+  String get langNameRussian => '俄文';
+
+  @override
+  String get contactIntroTitle => '官方支持与社区交流';
+
+  @override
+  String get contactIntroSub => '欢迎提交建议、tvOS 浏览器反馈或参与开源生态共建。';
+
+  @override
+  String get contactOfficialWebsite => '官方网站';
+
+  @override
+  String get contactTelegramGroup => 'Telegram 交流群';
+
+  @override
+  String get contactSupportEmail => '客服与商务邮箱';
+
+  @override
+  String get contactGitHubRepo => 'GitHub 开源仓库';
+
+  @override
+  String get contactFooterHint => '点击上方任一联系方式可直接打开浏览器或快速复制到剪贴板。';
+
+  @override
+  String contactCopiedToast(String value) {
+    return '已复制到剪贴板：$value';
+  }
+
+  @override
+  String get contactAlertAddressLabel => '联系方式';
+
+  @override
+  String get contactCopyAddress => '复制地址';
+
+  @override
+  String get aboutTagline => '腕间与手掌间的智慧交互伴侣';
+
+  @override
+  String aboutVersionBadge(String version) {
+    return '版本 $version';
+  }
+
+  @override
+  String get aboutVersionCopied => '版本号已复制到剪贴板';
+
+  @override
+  String get aboutCopyright => 'Copyright © 2026 THL. All rights reserved.';
+
+  @override
+  String get aboutHighlightsHeader => '核心架构与特性';
+
+  @override
+  String get aboutFeature1Title => '双模智能协议融合引擎';
+
+  @override
+  String get aboutFeature1Detail =>
+      '支持 Apple TV 原生硬件直连配对、Android TV、Mac 无感媒体控制及大屏糖葫芦浏览器专线。';
+
+  @override
+  String get aboutFeature2Title => '端侧与云端 AI 智能协同';
+
+  @override
+  String get aboutFeature2Detail => '支持本地/局域网自定义大模型 API 与实时双语字幕同传，保护个人隐私零云端泄漏。';
+
+  @override
+  String get aboutFeature3Title => '双平台宽幅双栏自适应';
+
+  @override
+  String get aboutFeature3Detail =>
+      'Flutter 跨平台响应式双栏布局，覆盖 Android 与 iOS，折叠单手与展开双屏皆流畅。';
+
+  @override
+  String get aboutLocalFirstTitle => '纯本地网络直连与隐私承诺';
+
+  @override
+  String get aboutLocalFirstDetail => '无账号追踪、无行为埋点，控制指令 100% 留存本地局域网。';
+
+  @override
+  String get privacyBannerTitle => '糖葫芦遥控器（Tanghulu Remote）隐私政策';
+
+  @override
+  String get privacyBannerSub => '全本地执行、零服务器采集、保护每一条隐私记录';
+
+  @override
+  String get privacyClause1Title => '1. 数据收集与使用';
+
+  @override
+  String get privacyClause1Body =>
+      '本应用主要作为外围设备的遥控和体感数据采集工具。我们郑重承诺，本应用不会收集、存储或上传您的任何个人身份信息与隐私。\n所有的控制通信（如控制指令）仅在您的本地局域网内进行设备间的直接传输。';
+
+  @override
+  String get privacyClause2Title => '2. 权限说明';
+
+  @override
+  String get privacyClause2Body =>
+      '• 本地网络权限：仅用于发现并连接局域网内的智能电视或大屏设备。\n• 相机权限：仅用于扫描大屏配对二维码建立加密连接。\n• 麦克风与语音权限：仅在您主动使用语音助手时在本地识别指令。';
+
+  @override
+  String get privacyClause3Title => '3. 信息共享';
+
+  @override
+  String get privacyClause3Body => '我们不会与任何第三方分享您的数据，所有数据均只在本地实时处理。';
+
+  @override
+  String get privacyClause4Title => '4. 联系我们';
+
+  @override
+  String get privacyClause4Body => '如有任何问题，可在设置界面通过「联系我们」联系官方开发者支持。';
+
+  @override
+  String ossBannerHeader(int count) {
+    return '已深度集成的开源引擎与核心组件 (共 $count 项)';
+  }
+
+  @override
+  String get ossBannerSub => '遵循开源软件许可协议，为大屏通信、跨平台界面与加密通道提供底层支撑。';
+
+  @override
+  String get ossLicenseDetailsTitle => '许可证声明详情';
+
+  @override
+  String get ossAuthorLabel => '贡献者';
+
+  @override
+  String get ossVisitProject => '前往项目主页';
+
+  @override
+  String get ossDone => '完成';
+
+  @override
+  String get ossSummaryFlutter =>
+      'Google 跨平台高性能 UI 工具包，驱动 Android 与 iOS 双端统一体验。';
+
+  @override
+  String get ossSummaryBouncyCastle =>
+      '成熟可靠的 Java TLS 1.2 PSK 与密码学引擎，保障 Android 与大屏直连安全。';
+
+  @override
+  String get ossSummaryProvider => 'Flutter 推荐的轻量响应式状态管理与依赖注入库。';
+
+  @override
+  String get ossSummaryCryptography =>
+      '提供 ChaCha20-Poly1305、Ed25519/X25519 等现代端到端加密算法实现。';
+
+  @override
+  String get ossSummaryPointyCastle =>
+      '纯 Dart 密码学算法库，支撑 SRP-6a 与 RSA-2048 证书本地生成。';
+
+  @override
+  String get ossSummaryHttp => 'Dart 官方跨平台异步 HTTP 客户端，支撑自定义大模型 API 与网络请求。';
+
+  @override
+  String get ossSummaryMobileScanner =>
+      '基于原生 CameraX / AVFoundation 的高性能跨平台二维码识别引擎。';
+
+  @override
+  String get ossSummarySharedPrefs => '跨平台轻量级本地键值持久化存储组件，保存语言偏好与配置。';
+
+  @override
+  String get ossSummarySecureStorage =>
+      '依托 Android Keystore 与 iOS Keychain 的加密安全存储，守护配对密钥。';
 }

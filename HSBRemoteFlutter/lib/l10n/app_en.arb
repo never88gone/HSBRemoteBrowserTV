@@ -235,13 +235,8 @@
   "settingsSectionAbout": "About & Support",
   "settingsOpenSource": "Open Source Libraries",
   "settingsPrivacy": "Privacy Policy",
-  "settingsPrivacyBody": "Tanghulu Remote uses 100% local peer-to-peer encrypted communication.\nAll commands and pairing keys stay securely on your device and are never uploaded to third-party servers.",
   "settingsContact": "Contact Us",
-  "settingsContactBody": "Tanghulu Team\nFor feedback or technical support, please reach out via App Store reviews or project issues.",
   "settingsAbout": "About Us",
-  "settingsAboutTitle": "About Tanghulu Remote",
-  "settingsAboutBody": "Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.6 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.",
-  "settingsFooterVersion": "Tanghulu Remote Flutter v1.0.6 (1)",
 
   "aiModelsTitle": "AI Models",
   "aiModelsApiConfig": "API Config",
@@ -469,5 +464,84 @@
   "deviceKindBrowserTv": "Tanghulu TV Browser",
   "deviceKindMacAirPlay": "Mac AirPlay",
   "deviceKindDesktopHost": "Desktop Host",
-  "scannerPairFailed": "Invalid pairing data or connection failed"
+  "scannerPairFailed": "Invalid pairing data or connection failed",
+
+  "settingsOpenSourceSub": "Flutter · BouncyCastle · cryptography, etc.",
+  "settingsVersionLabel": "Tanghulu Remote Version",
+  "settingsFooterArchitecture": "Flutter Cross-Platform · Adaptive Dual-Pane Layout",
+  "langNameChinese": "Chinese",
+  "langNameEnglish": "English",
+  "langNameJapanese": "Japanese",
+  "langNameKorean": "Korean",
+  "langNameFrench": "French",
+  "langNameGerman": "German",
+  "langNameSpanish": "Spanish",
+  "langNameRussian": "Russian",
+
+  "contactIntroTitle": "Official Support & Community",
+  "contactIntroSub": "Feedback, tvOS browser suggestions, or open-source collaboration.",
+  "contactOfficialWebsite": "Official Website",
+  "contactTelegramGroup": "Telegram Group",
+  "contactSupportEmail": "Support Email",
+  "contactGitHubRepo": "GitHub Repository",
+  "contactFooterHint": "Tap any channel to open directly or copy contact address.",
+  "contactCopiedToast": "Copied to clipboard: {value}",
+  "@contactCopiedToast": {
+    "placeholders": {
+      "value": { "type": "String" }
+    }
+  },
+  "contactAlertAddressLabel": "Address",
+  "contactCopyAddress": "Copy Address",
+
+  "aboutTagline": "Smart interactive companion bridging wrist and palm.",
+  "aboutVersionBadge": "Version {version}",
+  "@aboutVersionBadge": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "aboutVersionCopied": "Version copied to clipboard",
+  "aboutCopyright": "Copyright © 2026 THL. All rights reserved.",
+  "aboutHighlightsHeader": "CORE ARCHITECTURE",
+  "aboutFeature1Title": "Native Companion & AirPlay Bridge",
+  "aboutFeature1Detail": "SRP authentication with Apple TV, Android TV, zero-config Mac media bridge & Tanghulu TV Browser.",
+  "aboutFeature2Title": "On-Device & Cloud AI Synergy",
+  "aboutFeature2Detail": "Local/LAN custom LLM API and real-time bilingual translation with zero-cloud privacy protection.",
+  "aboutFeature3Title": "Dual-Platform Adaptive Layout",
+  "aboutFeature3Detail": "Flutter responsive dual-pane layout for Android & iOS, optimized for compact and wide screens.",
+  "aboutLocalFirstTitle": "Local-First Privacy Guarantee",
+  "aboutLocalFirstDetail": "Zero telemetry, zero cloud accounts. All commands stay 100% on your local network.",
+
+  "privacyBannerTitle": "Tanghulu Remote Privacy Policy",
+  "privacyBannerSub": "Zero cloud uploads. 100% local area network direct communication.",
+  "privacyClause1Title": "1. Data Collection & Usage",
+  "privacyClause1Body": "This app operates as a remote control and motion tracker companion. We solemnly promise that this app does NOT collect, store, or upload any of your personal identifiable information.\nAll control communications are transmitted directly between your devices over your local area network.",
+  "privacyClause2Title": "2. Permissions Description",
+  "privacyClause2Body": "• Local Network: Used strictly to discover and connect to smart TV or large display devices within your local network.\n• Camera: Used solely to scan pairing QR codes on the TV screen.\n• Microphone & Speech: Used only when you actively invoke voice assistant commands.",
+  "privacyClause3Title": "3. Information Sharing",
+  "privacyClause3Body": "We do not share any data with third parties. All processing is handled locally on-device.",
+  "privacyClause4Title": "4. Contact Us",
+  "privacyClause4Body": "If you have any questions, please contact developer support via Settings -> Contact Us.",
+
+  "ossBannerHeader": "INTEGRATED COMPONENTS ({count} ITEMS)",
+  "@ossBannerHeader": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "ossBannerSub": "Strictly adheres to open-source licenses for secure communications & cross-platform UI.",
+  "ossLicenseDetailsTitle": "License Details",
+  "ossAuthorLabel": "Author",
+  "ossVisitProject": "Visit Project Page",
+  "ossDone": "Done",
+  "ossSummaryFlutter": "Google's cross-platform UI toolkit powering Android & iOS with a unified experience.",
+  "ossSummaryBouncyCastle": "Battle-tested Java TLS 1.2 PSK & cryptography library securing direct TV connections.",
+  "ossSummaryProvider": "Recommended lightweight reactive state management and DI package for Flutter.",
+  "ossSummaryCryptography": "Modern end-to-end cryptography primitives including ChaCha20-Poly1305 and Curve25519.",
+  "ossSummaryPointyCastle": "Pure Dart cryptography library powering SRP-6a and local RSA-2048 cert generation.",
+  "ossSummaryHttp": "Official Dart asynchronous HTTP client for custom LLM APIs and local requests.",
+  "ossSummaryMobileScanner": "High-performance cross-platform QR scanner powered by CameraX and AVFoundation.",
+  "ossSummarySharedPrefs": "Cross-platform persistent key-value store for language preferences and settings.",
+  "ossSummarySecureStorage": "Encrypted keystore/keychain storage protecting device pairing keys."
 }

@@ -586,28 +586,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPrivacy => 'Privacy Policy';
 
   @override
-  String get settingsPrivacyBody =>
-      'Tanghulu Remote uses 100% local peer-to-peer encrypted communication.\nAll commands and pairing keys stay securely on your device and are never uploaded to third-party servers.';
-
-  @override
   String get settingsContact => 'Contact Us';
 
   @override
-  String get settingsContactBody =>
-      'Tanghulu Team\nFor feedback or technical support, please reach out via App Store reviews or project issues.';
-
-  @override
   String get settingsAbout => 'About Us';
-
-  @override
-  String get settingsAboutTitle => 'About Tanghulu Remote';
-
-  @override
-  String get settingsAboutBody =>
-      'Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.6 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.';
-
-  @override
-  String get settingsFooterVersion => 'Tanghulu Remote Flutter v1.0.6 (1)';
 
   @override
   String get aiModelsTitle => 'AI Models';
@@ -1075,4 +1057,211 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get scannerPairFailed => 'Invalid pairing data or connection failed';
+
+  @override
+  String get settingsOpenSourceSub =>
+      'Flutter · BouncyCastle · cryptography, etc.';
+
+  @override
+  String get settingsVersionLabel => 'Tanghulu Remote Version';
+
+  @override
+  String get settingsFooterArchitecture =>
+      'Flutter Cross-Platform · Adaptive Dual-Pane Layout';
+
+  @override
+  String get langNameChinese => 'Chinese';
+
+  @override
+  String get langNameEnglish => 'English';
+
+  @override
+  String get langNameJapanese => 'Japanese';
+
+  @override
+  String get langNameKorean => 'Korean';
+
+  @override
+  String get langNameFrench => 'French';
+
+  @override
+  String get langNameGerman => 'German';
+
+  @override
+  String get langNameSpanish => 'Spanish';
+
+  @override
+  String get langNameRussian => 'Russian';
+
+  @override
+  String get contactIntroTitle => 'Official Support & Community';
+
+  @override
+  String get contactIntroSub =>
+      'Feedback, tvOS browser suggestions, or open-source collaboration.';
+
+  @override
+  String get contactOfficialWebsite => 'Official Website';
+
+  @override
+  String get contactTelegramGroup => 'Telegram Group';
+
+  @override
+  String get contactSupportEmail => 'Support Email';
+
+  @override
+  String get contactGitHubRepo => 'GitHub Repository';
+
+  @override
+  String get contactFooterHint =>
+      'Tap any channel to open directly or copy contact address.';
+
+  @override
+  String contactCopiedToast(String value) {
+    return 'Copied to clipboard: $value';
+  }
+
+  @override
+  String get contactAlertAddressLabel => 'Address';
+
+  @override
+  String get contactCopyAddress => 'Copy Address';
+
+  @override
+  String get aboutTagline =>
+      'Smart interactive companion bridging wrist and palm.';
+
+  @override
+  String aboutVersionBadge(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get aboutVersionCopied => 'Version copied to clipboard';
+
+  @override
+  String get aboutCopyright => 'Copyright © 2026 THL. All rights reserved.';
+
+  @override
+  String get aboutHighlightsHeader => 'CORE ARCHITECTURE';
+
+  @override
+  String get aboutFeature1Title => 'Native Companion & AirPlay Bridge';
+
+  @override
+  String get aboutFeature1Detail =>
+      'SRP authentication with Apple TV, Android TV, zero-config Mac media bridge & Tanghulu TV Browser.';
+
+  @override
+  String get aboutFeature2Title => 'On-Device & Cloud AI Synergy';
+
+  @override
+  String get aboutFeature2Detail =>
+      'Local/LAN custom LLM API and real-time bilingual translation with zero-cloud privacy protection.';
+
+  @override
+  String get aboutFeature3Title => 'Dual-Platform Adaptive Layout';
+
+  @override
+  String get aboutFeature3Detail =>
+      'Flutter responsive dual-pane layout for Android & iOS, optimized for compact and wide screens.';
+
+  @override
+  String get aboutLocalFirstTitle => 'Local-First Privacy Guarantee';
+
+  @override
+  String get aboutLocalFirstDetail =>
+      'Zero telemetry, zero cloud accounts. All commands stay 100% on your local network.';
+
+  @override
+  String get privacyBannerTitle => 'Tanghulu Remote Privacy Policy';
+
+  @override
+  String get privacyBannerSub =>
+      'Zero cloud uploads. 100% local area network direct communication.';
+
+  @override
+  String get privacyClause1Title => '1. Data Collection & Usage';
+
+  @override
+  String get privacyClause1Body =>
+      'This app operates as a remote control and motion tracker companion. We solemnly promise that this app does NOT collect, store, or upload any of your personal identifiable information.\nAll control communications are transmitted directly between your devices over your local area network.';
+
+  @override
+  String get privacyClause2Title => '2. Permissions Description';
+
+  @override
+  String get privacyClause2Body =>
+      '• Local Network: Used strictly to discover and connect to smart TV or large display devices within your local network.\n• Camera: Used solely to scan pairing QR codes on the TV screen.\n• Microphone & Speech: Used only when you actively invoke voice assistant commands.';
+
+  @override
+  String get privacyClause3Title => '3. Information Sharing';
+
+  @override
+  String get privacyClause3Body =>
+      'We do not share any data with third parties. All processing is handled locally on-device.';
+
+  @override
+  String get privacyClause4Title => '4. Contact Us';
+
+  @override
+  String get privacyClause4Body =>
+      'If you have any questions, please contact developer support via Settings -> Contact Us.';
+
+  @override
+  String ossBannerHeader(int count) {
+    return 'INTEGRATED COMPONENTS ($count ITEMS)';
+  }
+
+  @override
+  String get ossBannerSub =>
+      'Strictly adheres to open-source licenses for secure communications & cross-platform UI.';
+
+  @override
+  String get ossLicenseDetailsTitle => 'License Details';
+
+  @override
+  String get ossAuthorLabel => 'Author';
+
+  @override
+  String get ossVisitProject => 'Visit Project Page';
+
+  @override
+  String get ossDone => 'Done';
+
+  @override
+  String get ossSummaryFlutter =>
+      'Google\'s cross-platform UI toolkit powering Android & iOS with a unified experience.';
+
+  @override
+  String get ossSummaryBouncyCastle =>
+      'Battle-tested Java TLS 1.2 PSK & cryptography library securing direct TV connections.';
+
+  @override
+  String get ossSummaryProvider =>
+      'Recommended lightweight reactive state management and DI package for Flutter.';
+
+  @override
+  String get ossSummaryCryptography =>
+      'Modern end-to-end cryptography primitives including ChaCha20-Poly1305 and Curve25519.';
+
+  @override
+  String get ossSummaryPointyCastle =>
+      'Pure Dart cryptography library powering SRP-6a and local RSA-2048 cert generation.';
+
+  @override
+  String get ossSummaryHttp =>
+      'Official Dart asynchronous HTTP client for custom LLM APIs and local requests.';
+
+  @override
+  String get ossSummaryMobileScanner =>
+      'High-performance cross-platform QR scanner powered by CameraX and AVFoundation.';
+
+  @override
+  String get ossSummarySharedPrefs =>
+      'Cross-platform persistent key-value store for language preferences and settings.';
+
+  @override
+  String get ossSummarySecureStorage =>
+      'Encrypted keystore/keychain storage protecting device pairing keys.';
 }

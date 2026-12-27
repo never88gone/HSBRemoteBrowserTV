@@ -1190,47 +1190,17 @@ abstract class AppLocalizations {
   /// **'Privacy Policy'**
   String get settingsPrivacy;
 
-  /// No description provided for @settingsPrivacyBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Tanghulu Remote uses 100% local peer-to-peer encrypted communication.\nAll commands and pairing keys stay securely on your device and are never uploaded to third-party servers.'**
-  String get settingsPrivacyBody;
-
   /// No description provided for @settingsContact.
   ///
   /// In en, this message translates to:
   /// **'Contact Us'**
   String get settingsContact;
 
-  /// No description provided for @settingsContactBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Tanghulu Team\nFor feedback or technical support, please reach out via App Store reviews or project issues.'**
-  String get settingsContactBody;
-
   /// No description provided for @settingsAbout.
   ///
   /// In en, this message translates to:
   /// **'About Us'**
   String get settingsAbout;
-
-  /// No description provided for @settingsAboutTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'About Tanghulu Remote'**
-  String get settingsAboutTitle;
-
-  /// No description provided for @settingsAboutBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Tanghulu Remote (Flutter Cross-Platform)\nVersion 1.0.6 (Build 1)\nSupports Android & iOS with Tanghulu TV Browser, Android TV, Apple TV, macOS AirPlay and Desktop Host.'**
-  String get settingsAboutBody;
-
-  /// No description provided for @settingsFooterVersion.
-  ///
-  /// In en, this message translates to:
-  /// **'Tanghulu Remote Flutter v1.0.6 (1)'**
-  String get settingsFooterVersion;
 
   /// No description provided for @aiModelsTitle.
   ///
@@ -2065,6 +2035,360 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Invalid pairing data or connection failed'**
   String get scannerPairFailed;
+
+  /// No description provided for @settingsOpenSourceSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Flutter · BouncyCastle · cryptography, etc.'**
+  String get settingsOpenSourceSub;
+
+  /// No description provided for @settingsVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Tanghulu Remote Version'**
+  String get settingsVersionLabel;
+
+  /// No description provided for @settingsFooterArchitecture.
+  ///
+  /// In en, this message translates to:
+  /// **'Flutter Cross-Platform · Adaptive Dual-Pane Layout'**
+  String get settingsFooterArchitecture;
+
+  /// No description provided for @langNameChinese.
+  ///
+  /// In en, this message translates to:
+  /// **'Chinese'**
+  String get langNameChinese;
+
+  /// No description provided for @langNameEnglish.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get langNameEnglish;
+
+  /// No description provided for @langNameJapanese.
+  ///
+  /// In en, this message translates to:
+  /// **'Japanese'**
+  String get langNameJapanese;
+
+  /// No description provided for @langNameKorean.
+  ///
+  /// In en, this message translates to:
+  /// **'Korean'**
+  String get langNameKorean;
+
+  /// No description provided for @langNameFrench.
+  ///
+  /// In en, this message translates to:
+  /// **'French'**
+  String get langNameFrench;
+
+  /// No description provided for @langNameGerman.
+  ///
+  /// In en, this message translates to:
+  /// **'German'**
+  String get langNameGerman;
+
+  /// No description provided for @langNameSpanish.
+  ///
+  /// In en, this message translates to:
+  /// **'Spanish'**
+  String get langNameSpanish;
+
+  /// No description provided for @langNameRussian.
+  ///
+  /// In en, this message translates to:
+  /// **'Russian'**
+  String get langNameRussian;
+
+  /// No description provided for @contactIntroTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Official Support & Community'**
+  String get contactIntroTitle;
+
+  /// No description provided for @contactIntroSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Feedback, tvOS browser suggestions, or open-source collaboration.'**
+  String get contactIntroSub;
+
+  /// No description provided for @contactOfficialWebsite.
+  ///
+  /// In en, this message translates to:
+  /// **'Official Website'**
+  String get contactOfficialWebsite;
+
+  /// No description provided for @contactTelegramGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Telegram Group'**
+  String get contactTelegramGroup;
+
+  /// No description provided for @contactSupportEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Support Email'**
+  String get contactSupportEmail;
+
+  /// No description provided for @contactGitHubRepo.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub Repository'**
+  String get contactGitHubRepo;
+
+  /// No description provided for @contactFooterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap any channel to open directly or copy contact address.'**
+  String get contactFooterHint;
+
+  /// No description provided for @contactCopiedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied to clipboard: {value}'**
+  String contactCopiedToast(String value);
+
+  /// No description provided for @contactAlertAddressLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get contactAlertAddressLabel;
+
+  /// No description provided for @contactCopyAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Address'**
+  String get contactCopyAddress;
+
+  /// No description provided for @aboutTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart interactive companion bridging wrist and palm.'**
+  String get aboutTagline;
+
+  /// No description provided for @aboutVersionBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}'**
+  String aboutVersionBadge(String version);
+
+  /// No description provided for @aboutVersionCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Version copied to clipboard'**
+  String get aboutVersionCopied;
+
+  /// No description provided for @aboutCopyright.
+  ///
+  /// In en, this message translates to:
+  /// **'Copyright © 2026 THL. All rights reserved.'**
+  String get aboutCopyright;
+
+  /// No description provided for @aboutHighlightsHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'CORE ARCHITECTURE'**
+  String get aboutHighlightsHeader;
+
+  /// No description provided for @aboutFeature1Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Native Companion & AirPlay Bridge'**
+  String get aboutFeature1Title;
+
+  /// No description provided for @aboutFeature1Detail.
+  ///
+  /// In en, this message translates to:
+  /// **'SRP authentication with Apple TV, Android TV, zero-config Mac media bridge & Tanghulu TV Browser.'**
+  String get aboutFeature1Detail;
+
+  /// No description provided for @aboutFeature2Title.
+  ///
+  /// In en, this message translates to:
+  /// **'On-Device & Cloud AI Synergy'**
+  String get aboutFeature2Title;
+
+  /// No description provided for @aboutFeature2Detail.
+  ///
+  /// In en, this message translates to:
+  /// **'Local/LAN custom LLM API and real-time bilingual translation with zero-cloud privacy protection.'**
+  String get aboutFeature2Detail;
+
+  /// No description provided for @aboutFeature3Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Dual-Platform Adaptive Layout'**
+  String get aboutFeature3Title;
+
+  /// No description provided for @aboutFeature3Detail.
+  ///
+  /// In en, this message translates to:
+  /// **'Flutter responsive dual-pane layout for Android & iOS, optimized for compact and wide screens.'**
+  String get aboutFeature3Detail;
+
+  /// No description provided for @aboutLocalFirstTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Local-First Privacy Guarantee'**
+  String get aboutLocalFirstTitle;
+
+  /// No description provided for @aboutLocalFirstDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Zero telemetry, zero cloud accounts. All commands stay 100% on your local network.'**
+  String get aboutLocalFirstDetail;
+
+  /// No description provided for @privacyBannerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tanghulu Remote Privacy Policy'**
+  String get privacyBannerTitle;
+
+  /// No description provided for @privacyBannerSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Zero cloud uploads. 100% local area network direct communication.'**
+  String get privacyBannerSub;
+
+  /// No description provided for @privacyClause1Title.
+  ///
+  /// In en, this message translates to:
+  /// **'1. Data Collection & Usage'**
+  String get privacyClause1Title;
+
+  /// No description provided for @privacyClause1Body.
+  ///
+  /// In en, this message translates to:
+  /// **'This app operates as a remote control and motion tracker companion. We solemnly promise that this app does NOT collect, store, or upload any of your personal identifiable information.\nAll control communications are transmitted directly between your devices over your local area network.'**
+  String get privacyClause1Body;
+
+  /// No description provided for @privacyClause2Title.
+  ///
+  /// In en, this message translates to:
+  /// **'2. Permissions Description'**
+  String get privacyClause2Title;
+
+  /// No description provided for @privacyClause2Body.
+  ///
+  /// In en, this message translates to:
+  /// **'• Local Network: Used strictly to discover and connect to smart TV or large display devices within your local network.\n• Camera: Used solely to scan pairing QR codes on the TV screen.\n• Microphone & Speech: Used only when you actively invoke voice assistant commands.'**
+  String get privacyClause2Body;
+
+  /// No description provided for @privacyClause3Title.
+  ///
+  /// In en, this message translates to:
+  /// **'3. Information Sharing'**
+  String get privacyClause3Title;
+
+  /// No description provided for @privacyClause3Body.
+  ///
+  /// In en, this message translates to:
+  /// **'We do not share any data with third parties. All processing is handled locally on-device.'**
+  String get privacyClause3Body;
+
+  /// No description provided for @privacyClause4Title.
+  ///
+  /// In en, this message translates to:
+  /// **'4. Contact Us'**
+  String get privacyClause4Title;
+
+  /// No description provided for @privacyClause4Body.
+  ///
+  /// In en, this message translates to:
+  /// **'If you have any questions, please contact developer support via Settings -> Contact Us.'**
+  String get privacyClause4Body;
+
+  /// No description provided for @ossBannerHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'INTEGRATED COMPONENTS ({count} ITEMS)'**
+  String ossBannerHeader(int count);
+
+  /// No description provided for @ossBannerSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Strictly adheres to open-source licenses for secure communications & cross-platform UI.'**
+  String get ossBannerSub;
+
+  /// No description provided for @ossLicenseDetailsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'License Details'**
+  String get ossLicenseDetailsTitle;
+
+  /// No description provided for @ossAuthorLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Author'**
+  String get ossAuthorLabel;
+
+  /// No description provided for @ossVisitProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Visit Project Page'**
+  String get ossVisitProject;
+
+  /// No description provided for @ossDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get ossDone;
+
+  /// No description provided for @ossSummaryFlutter.
+  ///
+  /// In en, this message translates to:
+  /// **'Google\'s cross-platform UI toolkit powering Android & iOS with a unified experience.'**
+  String get ossSummaryFlutter;
+
+  /// No description provided for @ossSummaryBouncyCastle.
+  ///
+  /// In en, this message translates to:
+  /// **'Battle-tested Java TLS 1.2 PSK & cryptography library securing direct TV connections.'**
+  String get ossSummaryBouncyCastle;
+
+  /// No description provided for @ossSummaryProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended lightweight reactive state management and DI package for Flutter.'**
+  String get ossSummaryProvider;
+
+  /// No description provided for @ossSummaryCryptography.
+  ///
+  /// In en, this message translates to:
+  /// **'Modern end-to-end cryptography primitives including ChaCha20-Poly1305 and Curve25519.'**
+  String get ossSummaryCryptography;
+
+  /// No description provided for @ossSummaryPointyCastle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pure Dart cryptography library powering SRP-6a and local RSA-2048 cert generation.'**
+  String get ossSummaryPointyCastle;
+
+  /// No description provided for @ossSummaryHttp.
+  ///
+  /// In en, this message translates to:
+  /// **'Official Dart asynchronous HTTP client for custom LLM APIs and local requests.'**
+  String get ossSummaryHttp;
+
+  /// No description provided for @ossSummaryMobileScanner.
+  ///
+  /// In en, this message translates to:
+  /// **'High-performance cross-platform QR scanner powered by CameraX and AVFoundation.'**
+  String get ossSummaryMobileScanner;
+
+  /// No description provided for @ossSummarySharedPrefs.
+  ///
+  /// In en, this message translates to:
+  /// **'Cross-platform persistent key-value store for language preferences and settings.'**
+  String get ossSummarySharedPrefs;
+
+  /// No description provided for @ossSummarySecureStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted keystore/keychain storage protecting device pairing keys.'**
+  String get ossSummarySecureStorage;
 }
 
 class _AppLocalizationsDelegate

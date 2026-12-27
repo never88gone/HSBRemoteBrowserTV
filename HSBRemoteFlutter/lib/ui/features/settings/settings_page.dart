@@ -6,8 +6,10 @@ import '../../../app/app_locale.dart';
 import '../../../app/app_router.dart';
 import '../../../data/services/storage_service.dart';
 import '../../core/duo_theme.dart';
+import 'about_page.dart';
 
-/// 1:1 复刻原生 iOS Grouped 深色设置页（基于 ARB 扩展多语言）
+/// 1:1 复刻原生 `ModernSettingsView.swift` 系统设置页
+/// （3 大核心分区 + 应用语言切换 + 宽屏双栏 Bento 自适应 + 4 个独立子页面）
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -61,6 +63,22 @@ class _SettingsPageState extends State<SettingsPage> {
   String _currentLocaleLabel(BuildContext context, Locale? loc) {
     if (loc == null) return context.l10n.settingsFollowSystem;
     return AppLocaleController.nativeNameFor(loc);
+  }
+
+  String _localizedLangName(BuildContext context, String key) {
+    final l10n = context.l10n;
+    return switch (key) {
+      'Auto' => l10n.settingsAutoDetect,
+      'Chinese' => l10n.langNameChinese,
+      'English' => l10n.langNameEnglish,
+      'Japanese' => l10n.langNameJapanese,
+      'Korean' => l10n.langNameKorean,
+      'French' => l10n.langNameFrench,
+      'German' => l10n.langNameGerman,
+      'Spanish' => l10n.langNameSpanish,
+      'Russian' => l10n.langNameRussian,
+      _ => key,
+    };
   }
 
   Future<void> _pickAppLanguage(AppLocaleController localeCtrl) async {
@@ -157,7 +175,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ...options.map(
               (lang) => ListTile(
                 title: Text(
-                  lang == 'Auto' ? ctx.l10n.settingsAutoDetect : lang,
+                  _localizedLangName(ctx, lang),
                   style: const TextStyle(color: Colors.white),
                 ),
                 trailing: lang == current
@@ -188,125 +206,70 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               IosSubpageHeader(title: l10n.settingsTitle),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  children: [
-                    _sectionTitle(l10n.settingsSectionAi),
-                    _groupCard([
-                      _row(
-                        icon: CupertinoIcons.cube_box_fill,
-                        tint: DuoPalette.brandPurple,
-                        title: l10n.settingsModelCenter,
-                        subtitle: l10n.settingsModelCenterSub,
-                        onTap: () => Navigator.of(context)
-                            .pushNamed(AppRoutes.aiModelCenter),
-                      ),
-                      _row(
-                        icon: CupertinoIcons.sparkles,
-                        tint: DuoPalette.readyGreen,
-                        title: l10n.settingsAiLab,
-                        subtitle: l10n.settingsAiLabSub,
-                        onTap: () => Navigator.of(context)
-                            .pushNamed(AppRoutes.llmTest),
-                      ),
-                    ]),
-                    const SizedBox(height: 20),
-                    _sectionTitle(l10n.settingsSectionLang),
-                    _groupCard([
-                      _row(
-                        icon: CupertinoIcons.textformat,
-                        tint: DuoPalette.accentRed,
-                        title: l10n.settingsAppLanguage,
-                        trailing: _currentLocaleLabel(context, localeCtrl.locale),
-                        onTap: () => _pickAppLanguage(localeCtrl),
-                      ),
-                      _row(
-                        icon: CupertinoIcons.globe,
-                        tint: DuoPalette.brandBlue,
-                        title: l10n.settingsSrcLang,
-                        trailing: _srcLang == 'Auto'
-                            ? l10n.settingsAutoDetect
-                            : _srcLang,
-                        onTap: () => _pickLanguage(
-                          title: l10n.settingsPickSrcTitle,
-                          options: _srcOptions,
-                          current: _srcLang,
-                          onSelected: (v) async {
-                            await _storage.setTranslationSourceLanguage(v);
-                            setState(() => _srcLang = v);
-                          },
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide =
+                        constraints.maxWidth >= DuoMetrics.wideBreakpoint;
+                    if (isWide) {
+                      final colW = DuoMetrics.columnWidth(constraints.maxWidth);
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(
+                          DuoMetrics.outerPadding,
+                          8,
+                          DuoMetrics.trailingPadding,
+                          24,
                         ),
-                      ),
-                      _row(
-                        icon: CupertinoIcons.book_fill,
-                        tint: DuoPalette.warmOrange,
-                        title: l10n.settingsDstLang,
-                        trailing: _dstLang,
-                        onTap: () => _pickLanguage(
-                          title: l10n.settingsPickDstTitle,
-                          options: _dstOptions,
-                          current: _dstLang,
-                          onSelected: (v) async {
-                            await _storage.setTranslationTargetLanguage(v);
-                            setState(() => _dstLang = v);
-                          },
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: colW,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _aiSection(context),
+                                  const SizedBox(height: 18),
+                                  _translationSection(context, localeCtrl),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: DuoMetrics.columnGap),
+                            SizedBox(
+                              width: colW,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _systemInfoSection(context),
+                                  const SizedBox(height: 18),
+                                  _versionFooterCard(context),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ]),
-                    const SizedBox(height: 20),
-                    _sectionTitle(l10n.settingsSectionAbout),
-                    _groupCard([
-                      _row(
-                        icon: CupertinoIcons.layers_alt_fill,
-                        tint: DuoPalette.brandBlue,
-                        title: l10n.settingsOpenSource,
-                        onTap: () => _showInfoPage(
-                          title: l10n.settingsOpenSource,
-                          body: '• Flutter / Dart SDK\n'
-                              '• BouncyCastle (bctls-jdk18on / bcprov-jdk18on)\n'
-                              '• provider / http / crypto / cryptography\n'
-                              '• mobile_scanner / shared_preferences / flutter_secure_storage',
+                      );
+                    }
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 26),
+                      children: [
+                        _aiSection(context),
+                        const SizedBox(height: 20),
+                        _translationSection(context, localeCtrl),
+                        const SizedBox(height: 20),
+                        _systemInfoSection(context),
+                        const SizedBox(height: 20),
+                        Center(
+                          child: Text(
+                            '${l10n.settingsVersionLabel} ${AboutPage.appVersion}',
+                            style: const TextStyle(
+                              color: DuoPalette.textMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
                         ),
-                      ),
-                      _row(
-                        icon: CupertinoIcons.shield_fill,
-                        tint: DuoPalette.readyGreen,
-                        title: l10n.settingsPrivacy,
-                        onTap: () => _showInfoPage(
-                          title: l10n.settingsPrivacy,
-                          body: l10n.settingsPrivacyBody,
-                        ),
-                      ),
-                      _row(
-                        icon: CupertinoIcons.mail_solid,
-                        tint: DuoPalette.warmOrange,
-                        title: l10n.settingsContact,
-                        onTap: () => _showInfoPage(
-                          title: l10n.settingsContact,
-                          body: l10n.settingsContactBody,
-                        ),
-                      ),
-                      _row(
-                        icon: CupertinoIcons.info_circle_fill,
-                        tint: DuoPalette.accentRed,
-                        title: l10n.settingsAbout,
-                        onTap: () => _showInfoPage(
-                          title: l10n.settingsAboutTitle,
-                          body: l10n.settingsAboutBody,
-                        ),
-                      ),
-                    ]),
-                    const SizedBox(height: 22),
-                    Center(
-                      child: Text(
-                        l10n.settingsFooterVersion,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.36),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -316,24 +279,184 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Widget _aiSection(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle(l10n.settingsSectionAi),
+        _groupCard([
+          _row(
+            icon: CupertinoIcons.cube_box_fill,
+            tint: DuoPalette.brandPurple,
+            title: l10n.settingsModelCenter,
+            subtitle: l10n.settingsModelCenterSub,
+            onTap: () => Navigator.of(context)
+                .pushNamed(AppRoutes.aiModelCenter),
+          ),
+          _row(
+            icon: CupertinoIcons.sparkles,
+            tint: DuoPalette.readyGreen,
+            title: l10n.settingsAiLab,
+            subtitle: l10n.settingsAiLabSub,
+            onTap: () => Navigator.of(context).pushNamed(AppRoutes.llmTest),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _translationSection(
+    BuildContext context,
+    AppLocaleController localeCtrl,
+  ) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle(l10n.settingsSectionLang),
+        _groupCard([
+          _row(
+            icon: CupertinoIcons.textformat,
+            tint: DuoPalette.hawthornRed,
+            title: l10n.settingsAppLanguage,
+            trailing: _currentLocaleLabel(context, localeCtrl.locale),
+            onTap: () => _pickAppLanguage(localeCtrl),
+          ),
+          _row(
+            icon: CupertinoIcons.chat_bubble_text_fill,
+            tint: DuoPalette.brandBlue,
+            title: l10n.settingsSrcLang,
+            trailing: _localizedLangName(context, _srcLang),
+            onTap: () => _pickLanguage(
+              title: l10n.settingsPickSrcTitle,
+              options: _srcOptions,
+              current: _srcLang,
+              onSelected: (v) async {
+                await _storage.setTranslationSourceLanguage(v);
+                setState(() => _srcLang = v);
+              },
+            ),
+          ),
+          _row(
+            icon: CupertinoIcons.book_fill,
+            tint: DuoPalette.warmOrange,
+            title: l10n.settingsDstLang,
+            trailing: _localizedLangName(context, _dstLang),
+            onTap: () => _pickLanguage(
+              title: l10n.settingsPickDstTitle,
+              options: _dstOptions,
+              current: _dstLang,
+              onSelected: (v) async {
+                await _storage.setTranslationTargetLanguage(v);
+                setState(() => _dstLang = v);
+              },
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _systemInfoSection(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle(l10n.settingsSectionAbout),
+        _groupCard([
+          _row(
+            icon: CupertinoIcons.layers_alt_fill,
+            tint: DuoPalette.brandBlue,
+            title: l10n.settingsOpenSource,
+            subtitle: l10n.settingsOpenSourceSub,
+            onTap: () => Navigator.of(context)
+                .pushNamed(AppRoutes.openSourceLibraries),
+          ),
+          _row(
+            icon: CupertinoIcons.hand_raised_fill,
+            tint: DuoPalette.readyGreen,
+            title: l10n.settingsPrivacy,
+            onTap: () => Navigator.of(context)
+                .pushNamed(AppRoutes.privacyPolicy),
+          ),
+          _row(
+            icon: CupertinoIcons.mail_solid,
+            tint: DuoPalette.warmOrange,
+            title: l10n.settingsContact,
+            onTap: () => Navigator.of(context).pushNamed(AppRoutes.contactUs),
+          ),
+          _row(
+            icon: CupertinoIcons.info_circle_fill,
+            tint: DuoPalette.hawthornRed,
+            title: l10n.settingsAbout,
+            onTap: () => Navigator.of(context).pushNamed(AppRoutes.about),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _versionFooterCard(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: DuoPalette.cardFill,
+        borderRadius: BorderRadius.circular(DuoMetrics.innerCardRadius),
+        border: Border.all(color: DuoPalette.stroke, width: 0.9),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            CupertinoIcons.device_phone_portrait,
+            color: DuoPalette.hawthornRed,
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${l10n.settingsVersionLabel} ${AboutPage.appVersion}',
+                  style: const TextStyle(
+                    color: DuoPalette.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  l10n.settingsFooterArchitecture,
+                  style: const TextStyle(
+                    color: DuoPalette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _groupCard(List<Widget> rows) => Container(
     decoration: BoxDecoration(
-      color: const Color(0xFF191B22),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: 0.07),
-        width: 0.8,
-      ),
+      color: DuoPalette.cardFill,
+      borderRadius: BorderRadius.circular(DuoMetrics.innerCardRadius),
+      border: Border.all(color: DuoPalette.stroke, width: 0.9),
     ),
     child: Column(
       children: [
         for (var i = 0; i < rows.length; i++) ...[
           if (i > 0)
-            Divider(
+            const Divider(
               height: 1,
               thickness: 0.6,
               indent: 56,
-              color: Colors.white.withValues(alpha: 0.07),
+              color: DuoPalette.stroke,
             ),
           rows[i],
         ],
@@ -342,13 +465,13 @@ class _SettingsPageState extends State<SettingsPage> {
   );
 
   Widget _sectionTitle(String text) => Padding(
-    padding: const EdgeInsets.only(left: 8, bottom: 8),
+    padding: const EdgeInsets.only(left: 6, bottom: 8),
     child: Text(
       text,
-      style: TextStyle(
-        color: Colors.white.withValues(alpha: 0.50),
-        fontSize: 12.5,
-        fontWeight: FontWeight.w500,
+      style: const TextStyle(
+        color: DuoPalette.textMuted,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
       ),
     ),
   );
@@ -362,10 +485,10 @@ class _SettingsPageState extends State<SettingsPage> {
     required VoidCallback onTap,
   }) {
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(DuoMetrics.innerCardRadius),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
             Container(
@@ -375,7 +498,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: tint.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(9),
               ),
-              child: Icon(icon, color: tint, size: 17),
+              child: Icon(icon, color: tint, size: 16),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -385,8 +508,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text(
                     title,
                     style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
+                      color: DuoPalette.textPrimary,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -394,72 +517,35 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.46),
-                        fontSize: 11.5,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: DuoPalette.textSecondary,
+                        fontSize: 12,
                       ),
                     ),
                   ],
                 ],
               ),
             ),
-            if (trailing != null)
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
               Text(
                 trailing,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.54),
+                style: const TextStyle(
+                  color: DuoPalette.textSecondary,
                   fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
+            ],
             const SizedBox(width: 4),
-            Icon(
+            const Icon(
               CupertinoIcons.chevron_right,
-              color: Colors.white.withValues(alpha: 0.32),
-              size: 14,
+              color: DuoPalette.textMuted,
+              size: 13,
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  void _showInfoPage({required String title, required String body}) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          body: AuroraBackground(
-            child: SafeArea(
-              child: Column(
-                children: [
-                  IosSubpageHeader(title: title),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF191B22),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
-                        ),
-                        child: Text(
-                          body,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.88),
-                            fontSize: 14.5,
-                            height: 1.7,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );
