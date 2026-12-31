@@ -31,6 +31,10 @@ class HSBBrowserProtocolClient extends ChangeNotifier {
 
   StreamSubscription<Map<dynamic, dynamic>>? _socketSub;
   Timer? _heartbeatTimer;
+  Timer? _pongWatchdogTimer;
+  DateTime _lastInboundAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static const Duration _idleTimeout = Duration(seconds: 26);
+  static const Duration _pongTimeout = Duration(seconds: 3);
 
   bool _isConnected = false;
   bool get isConnected => _isConnected;
@@ -252,6 +256,21 @@ class HSBBrowserProtocolClient extends ChangeNotifier {
     );
   }
 
+  /// App 回到前台时调用：若当前标记已连接，发送 ping 并在 3s 内等待 pong；
+  /// 若超时未响应或已断开，立即自动触发重连。
+  Future<void> verifyOrReconnect() async {
+    if (_manualDisconnect) return;
+    if (!_isConnected) {
+      if (_connectedHost.isNotEmpty && _pairingKey != null && _pairingIdentity != 'pairing') {
+        await refreshConnection();
+      } else {
+        await restoreSavedConnectionIfAvailable();
+      }
+      return;
+    }
+    _sendPingAndArmWatchdog();
+  }
+
   bool send(HSBScreenCommand command) {
     return sendPayload(command.toMap());
   }
@@ -287,11 +306,14 @@ class HSBBrowserProtocolClient extends ChangeNotifier {
       case 'ready':
         _isConnected = true;
         _isReconnecting = false;
+        _lastInboundAt = DateTime.now();
         _reconnectPolicy.notifyConnected();
         _sendRemoteHello();
         _startHeartbeat();
         notifyListeners();
       case 'data':
+        _lastInboundAt = DateTime.now();
+        _cancelPongWatchdog();
         final raw = event['bytes'];
         if (raw is Uint8List) {
           final frames = _parser.append(raw);
@@ -325,6 +347,11 @@ class HSBBrowserProtocolClient extends ChangeNotifier {
 
   Future<void> _handleHandshakeOrInbound(Map<String, dynamic> map) async {
     final action = map['action']?.toString() ?? '';
+    if (action == 'pong') {
+      _lastInboundAt = DateTime.now();
+      _cancelPongWatchdog();
+      return;
+    }
     if (action == 'remote_pairing_complete') {
       final serverTvId = map['tvID']?.toString() ?? _tvId;
       final serverPlatform = (map['platform']?.toString() ?? _platform)
@@ -383,18 +410,53 @@ class HSBBrowserProtocolClient extends ChangeNotifier {
   void _startHeartbeat() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 12), (_) {
-      if (_isConnected) {
-        sendPayload({
-          'action': 'ping',
-          'ts': DateTime.now().millisecondsSinceEpoch,
-        });
+      if (!_isConnected) return;
+      final idle = DateTime.now().difference(_lastInboundAt);
+      if (idle > _idleTimeout && _pairingIdentity != 'pairing') {
+        debugPrint('[HSB_SCREEN] Heartbeat idle timeout (${idle.inSeconds}s), reconnecting...');
+        _triggerStaleReconnect();
+        return;
+      }
+      _sendPing();
+    });
+  }
+
+  void _sendPing() {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    sendPayload({'action': 'ping', 'timestamp': ts, 'ts': ts});
+  }
+
+  void _sendPingAndArmWatchdog() {
+    if (!_isConnected) return;
+    _sendPing();
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = Timer(_pongTimeout, () {
+      if (_isConnected && !_manualDisconnect && _pairingIdentity != 'pairing') {
+        debugPrint('[HSB_SCREEN] Pong watchdog timeout, reconnecting...');
+        _triggerStaleReconnect();
       }
     });
+  }
+
+  void _cancelPongWatchdog() {
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = null;
+  }
+
+  Future<void> _triggerStaleReconnect() async {
+    _stopHeartbeat();
+    _isConnected = false;
+    await _bridge.disconnectPskSocket();
+    notifyListeners();
+    if (!_manualDisconnect) {
+      _scheduleReconnect();
+    }
   }
 
   void _stopHeartbeat() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _cancelPongWatchdog();
   }
 
   static String encodeBase64Url(Uint8List bytes) =>

@@ -35,7 +35,9 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
+import java.util.ArrayDeque
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -55,10 +57,13 @@ class MainActivity : FlutterActivity() {
     private var nsdManager: NsdManager? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private val discoveryListeners = mutableListOf<NsdManager.DiscoveryListener>()
+    private val resolveQueue = ArrayDeque<Pair<NsdServiceInfo, String>>()
+    @Volatile private var isResolvingService = false
 
-    private var pskSocket: Socket? = null
-    private var pskTlsProtocol: TlsClientProtocol? = null
-    private var pskOutputStream: OutputStream? = null
+    private val pskGeneration = AtomicLong(0L)
+    @Volatile private var pskSocket: Socket? = null
+    @Volatile private var pskTlsProtocol: TlsClientProtocol? = null
+    @Volatile private var pskOutputStream: OutputStream? = null
     @Volatile private var pskRunning = false
 
     private var initialDeepLink: String? = null
@@ -237,33 +242,57 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun resolveService(manager: NsdManager, service: NsdServiceInfo, rawType: String) {
+        synchronized(resolveQueue) {
+            resolveQueue.addLast(service to rawType)
+            if (isResolvingService) return
+            isResolvingService = true
+        }
+        resolveNextService(manager)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveNextService(manager: NsdManager) {
+        val next = synchronized(resolveQueue) {
+            if (resolveQueue.isEmpty()) {
+                isResolvingService = false
+                return
+            }
+            resolveQueue.removeFirst()
+        }
+        val (service, rawType) = next
         try {
             manager.resolveService(service, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    resolveNextService(manager)
+                }
+
                 override fun onServiceResolved(info: NsdServiceInfo) {
-                    val host = info.host?.hostAddress ?: return
-                    val txt = mutableMapOf<String, String>()
-                    info.attributes?.forEach { (k, v) ->
-                        if (v != null) {
-                            txt[k] = String(v, StandardCharsets.UTF_8)
+                    val host = info.host?.hostAddress
+                    if (host != null) {
+                        val txt = mutableMapOf<String, String>()
+                        info.attributes?.forEach { (k, v) ->
+                            if (v != null) {
+                                txt[k] = String(v, StandardCharsets.UTF_8)
+                            }
+                        }
+                        val payload = mapOf(
+                            "event" to "found",
+                            "serviceType" to rawType,
+                            "name" to (info.serviceName ?: host),
+                            "host" to host,
+                            "port" to info.port,
+                            "txt" to txt
+                        )
+                        mainHandler.post {
+                            discoverySink?.success(payload)
                         }
                     }
-                    val payload = mapOf(
-                        "event" to "found",
-                        "serviceType" to rawType,
-                        "name" to (info.serviceName ?: host),
-                        "host" to host,
-                        "port" to info.port,
-                        "txt" to txt
-                    )
-                    mainHandler.post {
-                        discoverySink?.success(payload)
-                    }
+                    resolveNextService(manager)
                 }
             })
         } catch (_: Exception) {
+            resolveNextService(manager)
         }
     }
 
@@ -278,6 +307,10 @@ class MainActivity : FlutterActivity() {
             }
         }
         discoveryListeners.clear()
+        synchronized(resolveQueue) {
+            resolveQueue.clear()
+            isResolvingService = false
+        }
         try {
             multicastLock?.takeIf { it.isHeld }?.release()
         } catch (_: Exception) {
@@ -285,15 +318,30 @@ class MainActivity : FlutterActivity() {
         multicastLock = null
     }
 
+    private fun emitPskLog(message: String) {
+        mainHandler.post {
+            pskSink?.success(mapOf("type" to "log", "message" to message))
+        }
+    }
+
     private fun connectPskSocket(host: String, port: Int, identity: String, pskKey: ByteArray) {
-        disconnectPskSocket()
+        val gen = pskGeneration.incrementAndGet()
+        closePskResources()
         pskRunning = true
         ioExecutor.execute {
+            var localSocket: Socket? = null
+            var localProtocol: TlsClientProtocol? = null
             try {
+                emitPskLog("Connecting TLS 1.2 PSK to $host:$port (id=$identity, gen=$gen)")
                 val rawSocket = Socket()
                 rawSocket.tcpNoDelay = true
                 rawSocket.keepAlive = true
                 rawSocket.connect(InetSocketAddress(host, port), 6000)
+                if (pskGeneration.get() != gen) {
+                    try { rawSocket.close() } catch (_: Exception) {}
+                    return@execute
+                }
+                localSocket = rawSocket
                 pskSocket = rawSocket
 
                 val crypto = BcTlsCrypto(SecureRandom())
@@ -307,47 +355,74 @@ class MainActivity : FlutterActivity() {
                     }
 
                     override fun getSupportedCipherSuites(): IntArray {
+                        // 优先纯 TLS_PSK_* 套件，精准对齐 Android TV AndroidPskTlsServer
                         return intArrayOf(
-                            CipherSuite.TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256,
-                            CipherSuite.TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA384,
                             CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256,
                             CipherSuite.TLS_PSK_WITH_AES_256_GCM_SHA384,
                             CipherSuite.TLS_PSK_WITH_AES_128_CBC_SHA256,
-                            CipherSuite.TLS_PSK_WITH_AES_256_CBC_SHA384
+                            CipherSuite.TLS_PSK_WITH_AES_256_CBC_SHA384,
+                            CipherSuite.TLS_PSK_WITH_AES_128_CBC_SHA,
+                            CipherSuite.TLS_PSK_WITH_AES_256_CBC_SHA,
+                            CipherSuite.TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256,
+                            CipherSuite.TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA384
                         )
                     }
                 }
 
                 val protocol = TlsClientProtocol(rawSocket.getInputStream(), rawSocket.getOutputStream())
+                localProtocol = protocol
                 protocol.connect(client)
+                if (pskGeneration.get() != gen) {
+                    try { protocol.close() } catch (_: Exception) {}
+                    try { rawSocket.close() } catch (_: Exception) {}
+                    return@execute
+                }
                 pskTlsProtocol = protocol
                 val input: InputStream = protocol.inputStream
                 pskOutputStream = protocol.outputStream
 
+                emitPskLog("TLS 1.2 PSK handshake succeeded (gen=$gen)")
                 mainHandler.post {
-                    pskSink?.success(mapOf("type" to "ready"))
+                    if (pskGeneration.get() == gen) {
+                        pskSink?.success(mapOf("type" to "ready"))
+                    }
                 }
 
                 val buffer = ByteArray(8192)
-                while (pskRunning) {
+                while (pskRunning && pskGeneration.get() == gen) {
                     val read = input.read(buffer)
                     if (read <= 0) break
                     val chunk = buffer.copyOf(read)
                     mainHandler.post {
-                        pskSink?.success(mapOf("type" to "data", "bytes" to chunk))
+                        if (pskGeneration.get() == gen) {
+                            pskSink?.success(mapOf("type" to "data", "bytes" to chunk))
+                        }
                     }
                 }
             } catch (e: Exception) {
-                mainHandler.post {
-                    pskSink?.success(mapOf("type" to "error", "message" to (e.message ?: "TLS-PSK error")))
+                if (pskGeneration.get() == gen) {
+                    emitPskLog("TLS-PSK error (gen=$gen): ${e.message}")
+                    mainHandler.post {
+                        if (pskGeneration.get() == gen) {
+                            pskSink?.success(mapOf("type" to "error", "message" to (e.message ?: "TLS-PSK error")))
+                        }
+                    }
                 }
             } finally {
-                val wasRunning = pskRunning
-                pskRunning = false
-                closePskResources()
-                if (wasRunning) {
-                    mainHandler.post {
-                        pskSink?.success(mapOf("type" to "closed"))
+                try { localProtocol?.close() } catch (_: Exception) {}
+                try { localSocket?.close() } catch (_: Exception) {}
+                if (pskGeneration.get() == gen) {
+                    val wasRunning = pskRunning
+                    pskRunning = false
+                    pskTlsProtocol = null
+                    pskOutputStream = null
+                    pskSocket = null
+                    if (wasRunning) {
+                        mainHandler.post {
+                            if (pskGeneration.get() == gen) {
+                                pskSink?.success(mapOf("type" to "closed"))
+                            }
+                        }
                     }
                 }
             }
@@ -355,22 +430,29 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun sendPskData(data: ByteArray) {
+        val gen = pskGeneration.get()
         val out = pskOutputStream ?: return
         ioExecutor.execute {
+            if (pskGeneration.get() != gen) return@execute
             try {
                 synchronized(out) {
                     out.write(data)
                     out.flush()
                 }
             } catch (e: Exception) {
-                mainHandler.post {
-                    pskSink?.success(mapOf("type" to "error", "message" to (e.message ?: "Send failed")))
+                if (pskGeneration.get() == gen) {
+                    mainHandler.post {
+                        if (pskGeneration.get() == gen) {
+                            pskSink?.success(mapOf("type" to "error", "message" to (e.message ?: "Send failed")))
+                        }
+                    }
                 }
             }
         }
     }
 
     private fun disconnectPskSocket() {
+        pskGeneration.incrementAndGet()
         pskRunning = false
         closePskResources()
     }

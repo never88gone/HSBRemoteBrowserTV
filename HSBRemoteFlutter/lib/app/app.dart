@@ -94,6 +94,7 @@ class _HSBRemoteAppState extends State<HSBRemoteApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkInitialDeepLink();
+      _coordinator.screenClient.verifyOrReconnect();
       _coordinator.startAutoDiscoveryAndConnect();
     }
   }
