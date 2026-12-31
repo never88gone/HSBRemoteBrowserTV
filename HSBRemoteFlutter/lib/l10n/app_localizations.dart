@@ -2389,6 +2389,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Encrypted keystore/keychain storage protecting device pairing keys.'**
   String get ossSummarySecureStorage;
+
+  /// No description provided for @touchpadDraggingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Dragging window / text (release to drop)'**
+  String get touchpadDraggingHint;
+
+  /// No description provided for @touchpadMiddleClick.
+  ///
+  /// In en, this message translates to:
+  /// **'Middle'**
+  String get touchpadMiddleClick;
+
+  /// No description provided for @touchpadKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard'**
+  String get touchpadKeyboard;
+
+  /// No description provided for @desktopKeyUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get desktopKeyUndo;
+
+  /// No description provided for @desktopKeyCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get desktopKeyCopy;
+
+  /// No description provided for @desktopKeyPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get desktopKeyPaste;
 }
 
 class _AppLocalizationsDelegate

@@ -7,15 +7,20 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>糖葫芦遥控器</string>
+	<string>Tanghulu Remote</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
 	<key>CFBundleName</key>
-	<string>hsb_remote_flutter</string>
+	<string>Tanghulu Remote</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -58,17 +63,17 @@
 		<string>_raop._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>需要访问您的相机，以便扫描电视或电脑端屏幕上的配对二维码，完成遥控器安全配对绑定。</string>
+	<string>Camera access is required to scan pairing QR codes on your TV or computer screen to securely pair the remote.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>需要访问您的本地网络，以便自动发现并连接局域网中的 Apple TV、原生 Android TV、糖葫芦大屏浏览器以及您的 Windows/Mac 电脑桌面宿主，提供无线遥控、触控板与桌面监控功能。</string>
+	<string>Local network access is required to discover and connect to Apple TV, Android TV, Tanghulu TV Browser, and Windows/Mac Desktop Host devices for wireless control, trackpad, and screen monitoring.</string>
 	<key>NSPhotoLibraryAddOnlyUsageDescription</key>
-	<string>需要将电脑桌面监控画面快照保存到您的系统相册。</string>
+	<string>Photo library access is required to save desktop monitoring snapshots to your Photos.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>使用设备运动传感器以支持遥控器体感空中飞鼠光标控制与健康运动数据联动。</string>
+	<string>Motion sensor access supports air-mouse gesture control and motion-based interactions.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>需要使用您的麦克风采集实时语音，以便与 AI 数字人物进行实时语音对话。</string>
+	<string>Microphone access is required to capture voice audio for real-time AI assistant conversations.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>使用语音识别功能，支持通过语音输入向大屏发送文字内容与智能搜索指令。</string>
+	<string>Speech recognition allows sending text and smart search commands to your TV via voice input.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

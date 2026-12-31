@@ -368,7 +368,7 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
                         const SizedBox(height: 12),
                         Text(
                           _isDragging
-                              ? '正在拖拽窗口 / 文本（松开完成）'
+                              ? context.l10n.touchpadDraggingHint
                               : (widget.hintText ??
                                   (widget.isSystemMode
                                       ? context.l10n.touchpadSystemHint
@@ -523,7 +523,7 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _clickBarButton(
-                    '中键',
+                    context.l10n.touchpadMiddleClick,
                     widget.onMiddleClick!,
                   ),
                 ),
@@ -546,10 +546,10 @@ class _ModernTouchpadViewState extends State<ModernTouchpadView> {
                         color: DuoPalette.hawthornRed,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: const Center(
+                      child: Center(
                         child: Text(
-                          '键盘',
-                          style: TextStyle(
+                          context.l10n.touchpadKeyboard,
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,

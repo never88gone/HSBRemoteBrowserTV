@@ -1,0 +1,8 @@
+"CFBundleDisplayName" = "Tanghulu Remote";
+"CFBundleName" = "Tanghulu Remote";
+"NSCameraUsageDescription" = "Camera access is required to scan pairing QR codes on your TV or computer screen to securely pair the remote.";
+"NSLocalNetworkUsageDescription" = "Local network access is required to discover and connect to Apple TV, Android TV, Tanghulu TV Browser, and Windows/Mac Desktop Host devices for wireless control, trackpad, and screen monitoring.";
+"NSPhotoLibraryAddOnlyUsageDescription" = "Photo library access is required to save desktop monitoring snapshots to your Photos.";
+"NSMotionUsageDescription" = "Motion sensor access supports air-mouse gesture control and motion-based interactions.";
+"NSMicrophoneUsageDescription" = "Microphone access is required to capture voice audio for real-time AI assistant conversations.";
+"NSSpeechRecognitionUsageDescription" = "Speech recognition allows sending text and smart search commands to your TV via voice input.";

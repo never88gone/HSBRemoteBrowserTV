@@ -1264,4 +1264,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ossSummarySecureStorage =>
       'Encrypted keystore/keychain storage protecting device pairing keys.';
+
+  @override
+  String get touchpadDraggingHint => 'Dragging window / text (release to drop)';
+
+  @override
+  String get touchpadMiddleClick => 'Middle';
+
+  @override
+  String get touchpadKeyboard => 'Keyboard';
+
+  @override
+  String get desktopKeyUndo => 'Undo';
+
+  @override
+  String get desktopKeyCopy => 'Copy';
+
+  @override
+  String get desktopKeyPaste => 'Paste';
 }

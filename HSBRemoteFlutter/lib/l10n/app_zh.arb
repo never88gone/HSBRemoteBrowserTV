@@ -403,5 +403,12 @@
   "ossSummaryHttp": "Dart 官方跨平台异步 HTTP 客户端，支撑自定义大模型 API 与网络请求。",
   "ossSummaryMobileScanner": "基于原生 CameraX / AVFoundation 的高性能跨平台二维码识别引擎。",
   "ossSummarySharedPrefs": "跨平台轻量级本地键值持久化存储组件，保存语言偏好与配置。",
-  "ossSummarySecureStorage": "依托 Android Keystore 与 iOS Keychain 的加密安全存储，守护配对密钥。"
+  "ossSummarySecureStorage": "依托 Android Keystore 与 iOS Keychain 的加密安全存储，守护配对密钥。",
+
+  "touchpadDraggingHint": "正在拖拽窗口 / 文本（松开完成）",
+  "touchpadMiddleClick": "中键",
+  "touchpadKeyboard": "键盘",
+  "desktopKeyUndo": "撤销",
+  "desktopKeyCopy": "复制",
+  "desktopKeyPaste": "粘贴"
 }

@@ -1,0 +1,8 @@
+"CFBundleDisplayName" = "糖葫芦遥控器";
+"CFBundleName" = "糖葫芦遥控器";
+"NSCameraUsageDescription" = "需要访问您的相机，以便扫描电视或电脑端屏幕上的配对二维码，完成遥控器安全配对绑定。";
+"NSLocalNetworkUsageDescription" = "需要访问您的本地网络，以便自动发现并连接局域网中的 Apple TV、原生 Android TV、糖葫芦大屏浏览器以及您的 Windows/Mac 电脑桌面宿主，提供无线遥控、触控板与桌面监控功能。";
+"NSPhotoLibraryAddOnlyUsageDescription" = "需要将电脑桌面监控画面快照保存到您的系统相册。";
+"NSMotionUsageDescription" = "使用设备运动传感器以支持遥控器体感空中飞鼠光标控制与健康运动数据联动。";
+"NSMicrophoneUsageDescription" = "需要使用您的麦克风采集实时语音，以便与 AI 数字人物进行实时语音对话。";
+"NSSpeechRecognitionUsageDescription" = "使用语音识别功能，支持通过语音输入向大屏发送文字内容与智能搜索指令。";

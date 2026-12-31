@@ -543,5 +543,12 @@
   "ossSummaryHttp": "Official Dart asynchronous HTTP client for custom LLM APIs and local requests.",
   "ossSummaryMobileScanner": "High-performance cross-platform QR scanner powered by CameraX and AVFoundation.",
   "ossSummarySharedPrefs": "Cross-platform persistent key-value store for language preferences and settings.",
-  "ossSummarySecureStorage": "Encrypted keystore/keychain storage protecting device pairing keys."
+  "ossSummarySecureStorage": "Encrypted keystore/keychain storage protecting device pairing keys.",
+
+  "touchpadDraggingHint": "Dragging window / text (release to drop)",
+  "touchpadMiddleClick": "Middle",
+  "touchpadKeyboard": "Keyboard",
+  "desktopKeyUndo": "Undo",
+  "desktopKeyCopy": "Copy",
+  "desktopKeyPaste": "Paste"
 }

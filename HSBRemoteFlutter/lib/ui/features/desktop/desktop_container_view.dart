@@ -254,17 +254,17 @@ class _DesktopContainerViewState extends State<DesktopContainerView> {
                   ),
                   TouchpadQuickKey(
                     icon: CupertinoIcons.arrow_uturn_left,
-                    label: '撤销',
+                    label: context.l10n.desktopKeyUndo,
                     onTap: () => client.sendRemoteAction('undo'),
                   ),
                   TouchpadQuickKey(
                     icon: CupertinoIcons.doc_on_doc,
-                    label: '复制',
+                    label: context.l10n.desktopKeyCopy,
                     onTap: () => client.sendRemoteAction('copy'),
                   ),
                   TouchpadQuickKey(
                     icon: CupertinoIcons.doc_on_clipboard,
-                    label: '粘贴',
+                    label: context.l10n.desktopKeyPaste,
                     onTap: () => client.sendRemoteAction('paste'),
                   ),
                 ],

@@ -231,4 +231,60 @@ void main() {
     expect(dragUpdates.first.dy, closeTo(-10.0, 0.1));
     expect(dragEnds, 1);
   });
+
+  testWidgets('英文模式下设置、联系我们与触控板完整渲染英文文案', (tester) async {
+    tester.view.physicalSize = const Size(393 * 2, 852 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Widget wrapEn(Widget child) => ChangeNotifierProvider(
+      create: (_) => AppLocaleController(initialLocale: const Locale('en')),
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: buildDuoDarkTheme(),
+        home: child,
+      ),
+    );
+
+    await tester.pumpWidget(wrapEn(const SettingsPage()));
+    await tester.pump();
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('App Language'), findsOneWidget);
+    expect(find.text('Contact Us'), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
+    expect(find.text('About Us'), findsOneWidget);
+
+    await tester.pumpWidget(wrapEn(const ContactUsPage()));
+    await tester.pump();
+    expect(find.text('Official Support & Community'), findsOneWidget);
+    expect(find.text('Official Website'), findsOneWidget);
+    expect(find.text('Telegram Group'), findsOneWidget);
+    expect(find.text('Support Email'), findsOneWidget);
+    expect(find.text('GitHub Repository'), findsOneWidget);
+
+    await tester.pumpWidget(
+      wrapEn(
+        Scaffold(
+          body: SizedBox(
+            width: 380,
+            height: 600,
+            child: ModernTouchpadView(
+              onPan: (_, _) {},
+              onPanEnd: () {},
+              onTap: (_) {},
+              onScroll: (_, _) {},
+              onMiddleClick: () {},
+              onKeyboard: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Middle'), findsOneWidget);
+    expect(find.text('Keyboard'), findsOneWidget);
+  });
 }

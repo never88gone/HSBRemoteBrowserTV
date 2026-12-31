@@ -1227,4 +1227,22 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get ossSummarySecureStorage =>
       '依托 Android Keystore 与 iOS Keychain 的加密安全存储，守护配对密钥。';
+
+  @override
+  String get touchpadDraggingHint => '正在拖拽窗口 / 文本（松开完成）';
+
+  @override
+  String get touchpadMiddleClick => '中键';
+
+  @override
+  String get touchpadKeyboard => '键盘';
+
+  @override
+  String get desktopKeyUndo => '撤销';
+
+  @override
+  String get desktopKeyCopy => '复制';
+
+  @override
+  String get desktopKeyPaste => '粘贴';
 }
