@@ -1,4 +1,0 @@
-1. [Cross-Platform Desktop Host & Cleaner Multi-Page UI] Redesigned desktop companion with four focused pages (Overview & Pairing, AI Models, Safety & Permissions, Devices & Audit Log) and a streamlined mobile home screen with a dedicated Watch & Hardware Hub subpage;
-2. [Desktop LLM Sync & AI Avatar Voice Control] Configure OpenAI-compatible APIs (OpenAI, DeepSeek, Qwen, Kimi, or local Ollama) on your computer to sync securely over TLS to your phone, empowering the on-device AI avatar to answer questions and execute voice actions (volume, brightness, media playback, app launching, clipboard, telemetry checks);
-3. [Refined 1Hz Telemetry & 15FPS Screen Monitor] Enhanced memory and multi-display telemetry clarity, plus on-demand screen monitoring, view-only anti-accidental touch guard, and instant snapshots;
-4. [SDK & Reliability Upgrades] Built with the latest platform SDKs for smoother local discovery, responsive haptics, and reliable cross-device pairing.

@@ -1,1 +1,0 @@
-Multi-device control reimagined: pair your phone & desktop over TLS for wireless trackpad, computer remote, live telemetry, 15FPS screen monitor, and AI voice control.

@@ -9,7 +9,7 @@
 | `dev` | **内部分发** | `internal` 内部测试轨道 | 仅上传至 TestFlight 内部测试（`distribute_external: false`） |
 | `main` | **公开分发** | `production` 正式公开轨道 | 上传至 TestFlight 并提交外部公开测试组审核（`distribute_external: true`） |
 
-> 注：仅当 `HSBRemoteFlutter/**` 或 `.github/workflows/flutter_release.yml` 发生变更时自动触发，避免影响现有 `HSBWatchApp` 流水线；也可在 GitHub Actions 中通过 `workflow_dispatch` 手动触发。
+> 注：旧版 Swift 原生工程（`HSBWatchApp/`）与旧工作流（`deploy.yml` / `ci_build_check.yml` / `.gitlab-ci.yml`）已移除，仓库现仅保留 Flutter 双端发布流水线。可在 GitHub Actions 中通过 `workflow_dispatch` 手动触发。
 
 ## 版本号与递增策略
 

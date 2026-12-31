@@ -15,7 +15,6 @@ DerivedData/
 .env.*
 **/github_secrets.env
 fastlane/.env*
-HSBWatchApp/fastlane/.env*
 !**/*.env.example
 !**/fastlane/.env.example
 !**/fastlane/github_secrets.env.example
@@ -59,7 +58,6 @@ session_progress.json
 Tests/.build
 Tests
 mlx-swift-lm-local/
-HSBWatchApp/mlx-swift-lm-local/
 ORIGINAL_REQUEST.md
 
 # CI & Archive Artifacts

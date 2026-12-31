@@ -1,1 +1,0 @@
-remote,desktop remote,trackpad,screen monitor,ai voice,apple tv,mac,smart tv,presentation,telemetry
